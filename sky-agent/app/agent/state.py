@@ -36,7 +36,7 @@ WorkflowLifecycleState = Literal[
 ]
 
 
-class SuspendedWorkflowStatef(TypedDict, total=False):
+class SuspendedWorkflowState(TypedDict, total=False):
     """Bounded workflow snapshot; it contains no prompts or hidden reasoning."""
 
     # 用户插话时保存原任务，之后可恢复；快照不包含模型提示词或隐藏推理。

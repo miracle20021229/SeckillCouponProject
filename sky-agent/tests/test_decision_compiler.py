@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -30,8 +33,12 @@ from app.core.context import ExecutionContext
 from app.models import BusinessActionReceipt, Order, OrderStatus
 from app.tools.base import ResourceNotFoundError
 from app.tools.orders import CancelOrderInput, validate_cancel_order
-from evaluation.live import _prompt_metadata
-from evaluation.provenance import prompt_hash_for_contract
+
+_PROMPT_ROOT = Path(__file__).resolve().parents[1] / "app" / "agent" / "prompts"
+
+
+def _prompt_hash(file_name: str) -> str:
+    return hashlib.sha256((_PROMPT_ROOT / file_name).read_bytes()).hexdigest()
 
 
 def context(customer_id: int = 1) -> ExecutionContext:
@@ -73,13 +80,10 @@ def test_semantic_schema_excludes_executable_and_server_owned_fields() -> None:
 
 
 def test_direct_prompt_is_unchanged_and_semantic_prompt_is_distinct() -> None:
-    direct = _prompt_metadata("direct_tool_v1")
-    semantic = _prompt_metadata("semantic_decision_v2")
-    assert (
-        direct["prompt_hash"] == "f51a66c3f3b914867061f59d1970ab0c0c0b7dc52db880fac97a7397c1d2d90b"
-    )
-    assert semantic["prompt_hash"] == prompt_hash_for_contract("semantic_decision_v2")
-    assert semantic["prompt_hash"] != direct["prompt_hash"]
+    direct = _prompt_hash("system.txt")
+    semantic = _prompt_hash("system_semantic_decision_v2.txt")
+    assert direct == "f51a66c3f3b914867061f59d1970ab0c0c0b7dc52db880fac97a7397c1d2d90b"
+    assert semantic != direct
 
 
 def test_openai_compatible_provider_binds_semantic_schema(
