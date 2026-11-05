@@ -1,6 +1,8 @@
 # 核心方法build_graph
 """组装客服 Agent 的 LangGraph 流程。
 
+helloworld
+
 阅读顺序：build_graph 注册节点与边 → _after_* 决定分支 → nodes 执行业务。
 AgentRuntime.run 调用编译后的图；节点返回状态增量，由图合并进 AgentState。
 """
