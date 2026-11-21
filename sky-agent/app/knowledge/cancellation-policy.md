@@ -1,10 +1,4 @@
-# Cancellation Policy
+# 取消订单
 
-## Before shipment
-
-Customers can usually request cancellation while an order is being prepared or processed. A cancellation request is subject to the current order record and may not be possible if fulfillment has already advanced.
-
-## After shipment
-
-Once an order has entered shipment, cancellation is generally unavailable because the parcel is in carrier handling. Customers can instead follow delivery instructions, refuse delivery where supported, or contact support about an eligible return or refund.
-
+## 取消条件
+待付款和待接单的订单可以由本人取消，无需商家审批。客服会先确认具体订单，确认后重新核验状态。已接单、派送中及已完成订单不能直接取消，请联系商家。重复取消不会重复处理。

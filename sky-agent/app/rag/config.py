@@ -1,12 +1,2 @@
-from enum import StrEnum
-
-
-class RagBackend(StrEnum):
-    LOCAL = "local"
-    QDRANT = "qdrant"
-
-
-class EmbeddingProviderType(StrEnum):
-    DETERMINISTIC = "deterministic"
-    OPENAI = "openai"
-    HUGGINGFACE = "huggingface"
+EMBEDDING_MODEL = "BAAI/bge-small-zh-v1.5"
+EMBEDDING_DIMENSION = 512

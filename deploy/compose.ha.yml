@@ -1,0 +1,782 @@
+name: sky-take-out-ha
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-sky_take_out}
+      MYSQL_USER: ${MYSQL_USER:-sky_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Please set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Please set MYSQL_ROOT_PASSWORD in
+        .env}
+    volumes:
+    - mysql-data:/var/lib/mysql
+    - ./config/mysql/my.cnf:/etc/mysql/conf.d/sky.cnf:ro
+    - ./config/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - mysqladmin ping -h 127.0.0.1 -uroot -p"$${MYSQL_ROOT_PASSWORD}" --silent
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    mem_limit: 1536m
+    cpus: 1.5
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+    networks:
+    - sky-network
+  redis-cache:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_CACHE_PASSWORD:?Please set REDIS_CACHE_PASSWORD in .env}
+    command:
+    - sh
+    - -c
+    - exec redis-server /usr/local/etc/redis/redis.conf --requirepass "$${REDIS_PASSWORD}"
+    volumes:
+    - redis-cache-data:/data
+    - ./config/redis/single/cache.conf:/usr/local/etc/redis/redis.conf:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - REDISCLI_AUTH=$${REDIS_PASSWORD} redis-cli ping | grep -q PONG
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+    networks:
+    - sky-network
+  redis-master:
+    image: redis:7.4-alpine
+    command:
+    - sh
+    - /scripts/redis-ha-entrypoint.sh
+    environment:
+      REDIS_PASSWORD: ${REDIS_SECKILL_PASSWORD:?set REDIS_SECKILL_PASSWORD}
+    volumes:
+    - redis-master-data:/data
+    - ./config/redis/ha/master-6380.conf:/config/node.conf:ro
+    - ./scripts/redis-ha-entrypoint.sh:/scripts/redis-ha-entrypoint.sh:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - REDISCLI_AUTH=$${REDIS_PASSWORD} redis-cli ping | grep -q PONG
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 768m
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.20
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  redis-replica-1:
+    image: redis:7.4-alpine
+    command:
+    - sh
+    - /scripts/redis-ha-entrypoint.sh
+    environment:
+      REDIS_PASSWORD: ${REDIS_SECKILL_PASSWORD:?set REDIS_SECKILL_PASSWORD}
+    volumes:
+    - redis-replica-1-data:/data
+    - ./config/redis/ha/replica-6381.conf:/config/node.conf:ro
+    - ./scripts/redis-ha-entrypoint.sh:/scripts/redis-ha-entrypoint.sh:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - REDISCLI_AUTH=$${REDIS_PASSWORD} redis-cli ping | grep -q PONG
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 768m
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.21
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  redis-replica-2:
+    image: redis:7.4-alpine
+    command:
+    - sh
+    - /scripts/redis-ha-entrypoint.sh
+    environment:
+      REDIS_PASSWORD: ${REDIS_SECKILL_PASSWORD:?set REDIS_SECKILL_PASSWORD}
+    volumes:
+    - redis-replica-2-data:/data
+    - ./config/redis/ha/replica-6382.conf:/config/node.conf:ro
+    - ./scripts/redis-ha-entrypoint.sh:/scripts/redis-ha-entrypoint.sh:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - REDISCLI_AUTH=$${REDIS_PASSWORD} redis-cli ping | grep -q PONG
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 768m
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.22
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  sentinel-1:
+    image: redis:7.4-alpine
+    command:
+    - sh
+    - /scripts/redis-ha-entrypoint.sh
+    environment:
+      REDIS_PASSWORD: ${REDIS_SECKILL_PASSWORD:?set REDIS_SECKILL_PASSWORD}
+      REDIS_MODE: sentinel
+    volumes:
+    - sentinel-1-data:/data
+    - ./config/redis/ha/sentinel-26380.conf:/config/node.conf:ro
+    - ./scripts/redis-ha-entrypoint.sh:/scripts/redis-ha-entrypoint.sh:ro
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica-1:
+        condition: service_healthy
+      redis-replica-2:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - redis-cli -p 26379 ping | grep -q PONG
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 128m
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.23
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  sentinel-2:
+    image: redis:7.4-alpine
+    command:
+    - sh
+    - /scripts/redis-ha-entrypoint.sh
+    environment:
+      REDIS_PASSWORD: ${REDIS_SECKILL_PASSWORD:?set REDIS_SECKILL_PASSWORD}
+      REDIS_MODE: sentinel
+    volumes:
+    - sentinel-2-data:/data
+    - ./config/redis/ha/sentinel-26381.conf:/config/node.conf:ro
+    - ./scripts/redis-ha-entrypoint.sh:/scripts/redis-ha-entrypoint.sh:ro
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica-1:
+        condition: service_healthy
+      redis-replica-2:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - redis-cli -p 26379 ping | grep -q PONG
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 128m
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.24
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  sentinel-3:
+    image: redis:7.4-alpine
+    command:
+    - sh
+    - /scripts/redis-ha-entrypoint.sh
+    environment:
+      REDIS_PASSWORD: ${REDIS_SECKILL_PASSWORD:?set REDIS_SECKILL_PASSWORD}
+      REDIS_MODE: sentinel
+    volumes:
+    - sentinel-3-data:/data
+    - ./config/redis/ha/sentinel-26382.conf:/config/node.conf:ro
+    - ./scripts/redis-ha-entrypoint.sh:/scripts/redis-ha-entrypoint.sh:ro
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica-1:
+        condition: service_healthy
+      redis-replica-2:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - redis-cli -p 26379 ping | grep -q PONG
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 128m
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.25
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  namesrv-a:
+    image: apache/rocketmq:5.5.0
+    working_dir: /home/rocketmq/rocketmq-5.5.0
+    environment:
+      JAVA_OPT_EXT: -Xms128m -Xmx256m -XX:MaxDirectMemorySize=256m
+    command:
+    - sh
+    - mqnamesrv
+    - -c
+    - /config/namesrv-a.properties
+    volumes:
+    - ./config/rocketmq/ha/namesrv-a.properties:/config/namesrv-a.properties:ro
+    - namesrv-a-store:/home/rocketmq/store
+    - namesrv-a-logs:/home/rocketmq/logs
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - bash -c '</dev/tcp/127.0.0.1/9876'
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 768m
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.40
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  namesrv-b:
+    image: apache/rocketmq:5.5.0
+    working_dir: /home/rocketmq/rocketmq-5.5.0
+    environment:
+      JAVA_OPT_EXT: -Xms128m -Xmx256m -XX:MaxDirectMemorySize=256m
+    command:
+    - sh
+    - mqnamesrv
+    - -c
+    - /config/namesrv-b.properties
+    volumes:
+    - ./config/rocketmq/ha/namesrv-b.properties:/config/namesrv-b.properties:ro
+    - namesrv-b-store:/home/rocketmq/store
+    - namesrv-b-logs:/home/rocketmq/logs
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - bash -c '</dev/tcp/127.0.0.1/9876'
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 768m
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.41
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  controller-n0:
+    image: apache/rocketmq:5.5.0
+    working_dir: /home/rocketmq/rocketmq-5.5.0
+    environment:
+      JAVA_OPT_EXT: -Xms128m -Xmx256m -XX:MaxDirectMemorySize=256m
+    command:
+    - sh
+    - mqcontroller
+    - -c
+    - /config/controller-n0.properties
+    volumes:
+    - ./config/rocketmq/ha/controller-n0.properties:/config/controller-n0.properties:ro
+    - controller-n0-store:/home/rocketmq/store
+    - controller-n0-logs:/home/rocketmq/logs
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - bash -c '</dev/tcp/127.0.0.1/9878'
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 768m
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.50
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  controller-n1:
+    image: apache/rocketmq:5.5.0
+    working_dir: /home/rocketmq/rocketmq-5.5.0
+    environment:
+      JAVA_OPT_EXT: -Xms128m -Xmx256m -XX:MaxDirectMemorySize=256m
+    command:
+    - sh
+    - mqcontroller
+    - -c
+    - /config/controller-n1.properties
+    volumes:
+    - ./config/rocketmq/ha/controller-n1.properties:/config/controller-n1.properties:ro
+    - controller-n1-store:/home/rocketmq/store
+    - controller-n1-logs:/home/rocketmq/logs
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - bash -c '</dev/tcp/127.0.0.1/9878'
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 768m
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.51
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  controller-n2:
+    image: apache/rocketmq:5.5.0
+    working_dir: /home/rocketmq/rocketmq-5.5.0
+    environment:
+      JAVA_OPT_EXT: -Xms128m -Xmx256m -XX:MaxDirectMemorySize=256m
+    command:
+    - sh
+    - mqcontroller
+    - -c
+    - /config/controller-n2.properties
+    volumes:
+    - ./config/rocketmq/ha/controller-n2.properties:/config/controller-n2.properties:ro
+    - controller-n2-store:/home/rocketmq/store
+    - controller-n2-logs:/home/rocketmq/logs
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - bash -c '</dev/tcp/127.0.0.1/9878'
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 768m
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.52
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  broker-a-n0:
+    image: apache/rocketmq:5.5.0
+    working_dir: /home/rocketmq/rocketmq-5.5.0
+    environment:
+      JAVA_OPT_EXT: -Xms128m -Xmx768m -XX:MaxDirectMemorySize=256m
+    command:
+    - sh
+    - mqbroker
+    - -c
+    - /config/broker-a-n0.properties
+    volumes:
+    - ./config/rocketmq/ha/broker-a-n0.properties:/config/broker-a-n0.properties:ro
+    - broker-a-n0-store:/home/rocketmq/store
+    - broker-a-n0-logs:/home/rocketmq/logs
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - bash -c '</dev/tcp/127.0.0.1/10911'
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 1536m
+    depends_on:
+      namesrv-a:
+        condition: service_healthy
+      namesrv-b:
+        condition: service_healthy
+      controller-n0:
+        condition: service_healthy
+      controller-n1:
+        condition: service_healthy
+      controller-n2:
+        condition: service_healthy
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.60
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  broker-a-n1:
+    image: apache/rocketmq:5.5.0
+    working_dir: /home/rocketmq/rocketmq-5.5.0
+    environment:
+      JAVA_OPT_EXT: -Xms128m -Xmx768m -XX:MaxDirectMemorySize=256m
+    command:
+    - sh
+    - mqbroker
+    - -c
+    - /config/broker-a-n1.properties
+    volumes:
+    - ./config/rocketmq/ha/broker-a-n1.properties:/config/broker-a-n1.properties:ro
+    - broker-a-n1-store:/home/rocketmq/store
+    - broker-a-n1-logs:/home/rocketmq/logs
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - bash -c '</dev/tcp/127.0.0.1/10911'
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 1536m
+    depends_on:
+      namesrv-a:
+        condition: service_healthy
+      namesrv-b:
+        condition: service_healthy
+      controller-n0:
+        condition: service_healthy
+      controller-n1:
+        condition: service_healthy
+      controller-n2:
+        condition: service_healthy
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.61
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  broker-b-n0:
+    image: apache/rocketmq:5.5.0
+    working_dir: /home/rocketmq/rocketmq-5.5.0
+    environment:
+      JAVA_OPT_EXT: -Xms128m -Xmx768m -XX:MaxDirectMemorySize=256m
+    command:
+    - sh
+    - mqbroker
+    - -c
+    - /config/broker-b-n0.properties
+    volumes:
+    - ./config/rocketmq/ha/broker-b-n0.properties:/config/broker-b-n0.properties:ro
+    - broker-b-n0-store:/home/rocketmq/store
+    - broker-b-n0-logs:/home/rocketmq/logs
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - bash -c '</dev/tcp/127.0.0.1/10911'
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 1536m
+    depends_on:
+      namesrv-a:
+        condition: service_healthy
+      namesrv-b:
+        condition: service_healthy
+      controller-n0:
+        condition: service_healthy
+      controller-n1:
+        condition: service_healthy
+      controller-n2:
+        condition: service_healthy
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.62
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  broker-b-n1:
+    image: apache/rocketmq:5.5.0
+    working_dir: /home/rocketmq/rocketmq-5.5.0
+    environment:
+      JAVA_OPT_EXT: -Xms128m -Xmx768m -XX:MaxDirectMemorySize=256m
+    command:
+    - sh
+    - mqbroker
+    - -c
+    - /config/broker-b-n1.properties
+    volumes:
+    - ./config/rocketmq/ha/broker-b-n1.properties:/config/broker-b-n1.properties:ro
+    - broker-b-n1-store:/home/rocketmq/store
+    - broker-b-n1-logs:/home/rocketmq/logs
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - bash -c '</dev/tcp/127.0.0.1/10911'
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 1536m
+    depends_on:
+      namesrv-a:
+        condition: service_healthy
+      namesrv-b:
+        condition: service_healthy
+      controller-n0:
+        condition: service_healthy
+      controller-n1:
+        condition: service_healthy
+      controller-n2:
+        condition: service_healthy
+    networks:
+      sky-network:
+        ipv4_address: 172.30.55.63
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: sky-take-out:cloud
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+      sentinel-1:
+        condition: service_healthy
+      sentinel-2:
+        condition: service_healthy
+      sentinel-3:
+        condition: service_healthy
+      broker-a-n0:
+        condition: service_healthy
+      broker-a-n1:
+        condition: service_healthy
+      broker-b-n0:
+        condition: service_healthy
+      broker-b-n1:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      SPRING_PROFILES_ACTIVE: cloud,ha
+      SPRING_CONFIG_ADDITIONAL_LOCATION: optional:file:/app/config/
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx768m -XX:MaxMetaspaceSize=256m
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-sky_take_out}
+      MYSQL_USER: ${MYSQL_USER:-sky_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Please set MYSQL_PASSWORD in .env}
+      REDIS_CACHE_HOST: redis-cache
+      REDIS_CACHE_PORT: 6379
+      REDIS_CACHE_PASSWORD: ${REDIS_CACHE_PASSWORD:?Please set REDIS_CACHE_PASSWORD
+        in .env}
+      REDIS_SECKILL_HOST: redis-seckill
+      REDIS_SECKILL_PORT: 6379
+      REDIS_SECKILL_PASSWORD: ${REDIS_SECKILL_PASSWORD:?Please set REDIS_SECKILL_PASSWORD
+        in .env}
+      ROCKETMQ_NAME_SERVER: namesrv-a:9876;namesrv-b:9876
+      SKY_JWT_ADMIN_SECRET_KEY: ${SKY_JWT_ADMIN_SECRET_KEY:?Please set SKY_JWT_ADMIN_SECRET_KEY
+        in .env}
+      SKY_JWT_USER_SECRET_KEY: ${SKY_JWT_USER_SECRET_KEY:?Please set SKY_JWT_USER_SECRET_KEY
+        in .env}
+      ALIOSS_ENDPOINT: ${ALIOSS_ENDPOINT:-}
+      ALIOSS_BUCKET_NAME: ${ALIOSS_BUCKET_NAME:-}
+      ALIOSS_ACCESS_KEY_ID: ${ALIOSS_ACCESS_KEY_ID:-}
+      ALIOSS_ACCESS_KEY_SECRET: ${ALIOSS_ACCESS_KEY_SECRET:-}
+      WECHAT_APPID: ${WECHAT_APPID:-}
+      WECHAT_SECRET: ${WECHAT_SECRET:-}
+      MAP_KEY: ${MAP_KEY:-}
+      MAP_ADMIN_ADDRESS: ${MAP_ADMIN_ADDRESS:-}
+    volumes:
+    - ./config/app/application-cloud.yml:/app/config/application-cloud.yml:ro
+    - ./config/app/application-ha.yml:/app/config/application-ha.yml:ro
+    mem_limit: 1280m
+    cpus: 1.5
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+    networks:
+    - sky-network
+  app-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: sky-take-out:cloud
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+      sentinel-1:
+        condition: service_healthy
+      sentinel-2:
+        condition: service_healthy
+      sentinel-3:
+        condition: service_healthy
+      broker-a-n0:
+        condition: service_healthy
+      broker-a-n1:
+        condition: service_healthy
+      broker-b-n0:
+        condition: service_healthy
+      broker-b-n1:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      SPRING_PROFILES_ACTIVE: cloud,ha
+      SPRING_CONFIG_ADDITIONAL_LOCATION: optional:file:/app/config/
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx768m -XX:MaxMetaspaceSize=256m
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-sky_take_out}
+      MYSQL_USER: ${MYSQL_USER:-sky_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Please set MYSQL_PASSWORD in .env}
+      REDIS_CACHE_HOST: redis-cache
+      REDIS_CACHE_PORT: 6379
+      REDIS_CACHE_PASSWORD: ${REDIS_CACHE_PASSWORD:?Please set REDIS_CACHE_PASSWORD
+        in .env}
+      REDIS_SECKILL_HOST: redis-seckill
+      REDIS_SECKILL_PORT: 6379
+      REDIS_SECKILL_PASSWORD: ${REDIS_SECKILL_PASSWORD:?Please set REDIS_SECKILL_PASSWORD
+        in .env}
+      ROCKETMQ_NAME_SERVER: namesrv-a:9876;namesrv-b:9876
+      SKY_JWT_ADMIN_SECRET_KEY: ${SKY_JWT_ADMIN_SECRET_KEY:?Please set SKY_JWT_ADMIN_SECRET_KEY
+        in .env}
+      SKY_JWT_USER_SECRET_KEY: ${SKY_JWT_USER_SECRET_KEY:?Please set SKY_JWT_USER_SECRET_KEY
+        in .env}
+      ALIOSS_ENDPOINT: ${ALIOSS_ENDPOINT:-}
+      ALIOSS_BUCKET_NAME: ${ALIOSS_BUCKET_NAME:-}
+      ALIOSS_ACCESS_KEY_ID: ${ALIOSS_ACCESS_KEY_ID:-}
+      ALIOSS_ACCESS_KEY_SECRET: ${ALIOSS_ACCESS_KEY_SECRET:-}
+      WECHAT_APPID: ${WECHAT_APPID:-}
+      WECHAT_SECRET: ${WECHAT_SECRET:-}
+      MAP_KEY: ${MAP_KEY:-}
+      MAP_ADMIN_ADDRESS: ${MAP_ADMIN_ADDRESS:-}
+    volumes:
+    - ./config/app/application-cloud.yml:/app/config/application-cloud.yml:ro
+    - ./config/app/application-ha.yml:/app/config/application-ha.yml:ro
+    mem_limit: 1280m
+    cpus: 1.5
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+    networks:
+    - sky-network
+  nginx:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_started
+      app-2:
+        condition: service_started
+    ports:
+    - ${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-80}:80
+    volumes:
+    - ./config/nginx/ha/nginx.conf:/etc/nginx/nginx.conf:ro
+    - ./config/nginx/mime.types:/etc/nginx/mime.types:ro
+    - ./config/nginx/html:/usr/share/nginx/html:ro
+    networks:
+    - sky-network
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+networks:
+  sky-network:
+    driver: bridge
+    ipam:
+      config:
+      - subnet: 172.30.55.0/24
+volumes:
+  mysql-data: {}
+  redis-cache-data: {}
+  redis-master-data: {}
+  redis-replica-1-data: {}
+  redis-replica-2-data: {}
+  sentinel-1-data: {}
+  sentinel-2-data: {}
+  sentinel-3-data: {}
+  namesrv-a-store: {}
+  namesrv-a-logs: {}
+  namesrv-b-store: {}
+  namesrv-b-logs: {}
+  controller-n0-store: {}
+  controller-n0-logs: {}
+  controller-n1-store: {}
+  controller-n1-logs: {}
+  controller-n2-store: {}
+  controller-n2-logs: {}
+  broker-a-n0-store: {}
+  broker-a-n0-logs: {}
+  broker-a-n1-store: {}
+  broker-a-n1-logs: {}
+  broker-b-n0-store: {}
+  broker-b-n0-logs: {}
+  broker-b-n1-store: {}
+  broker-b-n1-logs: {}

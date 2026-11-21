@@ -1,0 +1,12 @@
+# 单机压测只改变中间件连接拓扑，Topic、Group和业务参数继续继承application.yml。
+rocketmq:
+  name-server: 127.0.0.1:9876
+
+sky:
+  redis:
+    seckill:
+      # 关闭Sentinel后，RedisConfiguration回退到application-dev.yml中的6380直连配置。
+      sentinel:
+        master: ""
+        nodes: []
+

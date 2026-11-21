@@ -1,0 +1,27 @@
+# 仅与 compose.yml 叠加；不能与 compose.ha.yml 叠加。
+services:
+  mysql:
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+  redis-cache:
+    ports:
+      - "127.0.0.1:${REDIS_CACHE_PORT:-6379}:6379"
+  redis-seckill:
+    ports:
+      - "127.0.0.1:${REDIS_SECKILL_PORT:-6380}:6379"
+  rmqnamesrv:
+    ports:
+      - "127.0.0.1:9876:9876"
+  rmqbroker:
+    ports:
+      - "127.0.0.1:10909:10909"
+      - "127.0.0.1:10911:10911"
+      - "127.0.0.1:10912:10912"
+    volumes:
+      - ./config/rocketmq/single/broker.dev.conf:/home/rocketmq/rocketmq-5.5.0/conf/broker.conf:ro
+  app:
+    profiles: [container-app]
+  nginx:
+    depends_on: !reset {}
+    volumes:
+      - ./config/nginx/nginx.dev.conf:/etc/nginx/nginx.conf:ro

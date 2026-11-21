@@ -1,9 +1,4 @@
-"""把 knowledge 中的 Markdown 原文转换为带来源的知识文档。
-
-阅读 refund-policy.md 时关注资格、时限和例外；其余文件说明取消、配送、订阅及 FAQ。
-这些文档提供问答依据，具体订单是否可操作仍由业务工具判断。
-阅读提示留在代码中，避免混入后续检索的知识正文。
-"""
+"""Load Chinese policy Markdown with stable source identifiers."""
 
 from pathlib import Path
 

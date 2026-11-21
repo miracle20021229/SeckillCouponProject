@@ -1,0 +1,14 @@
+# HA模式显式声明双NameServer与三Sentinel，业务资源名称仍继承application.yml。
+rocketmq:
+  name-server: "127.0.0.1:9876;127.0.0.1:9877"
+
+sky:
+  redis:
+    seckill:
+      sentinel:
+        master: seckill-master
+        nodes:
+          - 127.0.0.1:26380
+          - 127.0.0.1:26381
+          - 127.0.0.1:26382
+

@@ -9,12 +9,22 @@ import com.sky.vo.OrderVO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 @Mapper
 public interface OrderMapper {
+
+    // Conditional updates serialize cancellation against merchant acceptance.
+    @Update("update orders set status = 6, cancel_time = NOW(), " +
+            "pay_status = case when pay_status = 1 then 2 else pay_status end " +
+            "where id = #{id} and user_id = #{userId} and status in (1, 2)")
+    int cancelForUser(@Param("id") Long id, @Param("userId") Long userId);
+
+    @Update("update orders set status = 3 where id = #{id} and status = 2")
+    int acceptPending(Long id);
 
     /**
      * 新增订单

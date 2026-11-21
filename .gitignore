@@ -23,3 +23,16 @@ sky-server/src/main/resources/application-dev.yml
 !sky-server/src/test/java/com/sky/service/impl/
 !sky-server/src/test/java/com/sky/service/impl/**
 sky-server/src/test/java/Demo.java
+
+# Agent只读接口的定向测试
+!sky-server/src/test/java/com/sky/seckill/
+!sky-server/src/test/java/com/sky/seckill/service/
+!sky-server/src/test/java/com/sky/seckill/service/SeckillCouponInspectionTests.java
+
+# Local deployment secrets and build artifacts
+/deploy/env/*.env
+/deploy/app/
+
+# 本地系统与临时文件
+.DS_Store
+/tmp/

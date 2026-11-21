@@ -6,6 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_NO_CACHE=1
+ENV HF_HOME=/app/model-cache
 
 WORKDIR /app
 COPY --from=uv /uv /uvx /bin/
@@ -28,9 +29,9 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
-COPY --chown=app:app alembic ./alembic
-COPY --chown=app:app alembic.ini ./
 COPY --chown=app:app scripts ./scripts
+RUN mkdir -p /app/model-cache && chown app:app /app/model-cache
+ENV HF_HOME=/app/model-cache
 
 USER app
 

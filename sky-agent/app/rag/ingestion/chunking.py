@@ -1,4 +1,5 @@
 import re
+
 from app.rag.schemas import DocumentChunk, KnowledgeDocument
 
 
@@ -38,7 +39,7 @@ def _sections(content: str) -> list[tuple[str, str]]:
 
 
 def slugify(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-") or "overview"
+    return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "-", value.casefold()).strip("-") or "overview"
 
 
 def _chunk(document: KnowledgeDocument, section: str, content: str, index: int) -> DocumentChunk:

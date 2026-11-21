@@ -1,14 +1,4 @@
-# Support FAQ
+# 客服帮助
 
-## Contacting support
-
-Customers can create a support ticket with a category and description. Include relevant order details when the question concerns a purchase.
-
-## Account information
-
-Keep contact information current so delivery and support updates reach the right address. Never share passwords or payment credentials in a support ticket.
-
-## Order questions
-
-Support can help explain order status, delivery questions, ticket progress, and general policy information. Specific order state must be checked against the customer-service system.
-
+## 联系商家
+客服可以查询本人订单、催单、取消待付款或待接单订单。需要人工协助时，请通过订单页面联系商家。当前系统不自动转接人工，不办理独立退款申请。

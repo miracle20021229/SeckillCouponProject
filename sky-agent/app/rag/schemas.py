@@ -1,5 +1,6 @@
 from enum import StrEnum
 from typing import Any
+
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -48,7 +49,9 @@ class Citation(BaseModel):
     chunk_id: str  # 提供本条引用证据的具体切片标识。
     source: str  # 被引用文档的来源位置，便于追溯原文。
     relevance_score: float = Field(ge=0.0)  # 引用证据的相关性得分，必须大于或等于 0。
-    quoted_excerpt: str = Field(min_length=1, max_length=500)  # 本条引用的证据摘录，长度限制为 1～500 个字符。
+    quoted_excerpt: str = Field(
+        min_length=1, max_length=500
+    )  # 本条引用的证据摘录，长度限制为 1～500 个字符。
 
     @model_validator(mode="before")
     @classmethod

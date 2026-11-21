@@ -26,10 +26,11 @@ public class JwtTokenUserInterceptor implements HandlerInterceptor {
             return true;
         }
 
+        BaseContext.removeCurrentId();
         String token = request.getHeader(jwtProperties.getUserTokenName());
 
         try {
-            log.info("用户端jwt校验:{}", token);
+            log.debug("用户端 JWT 校验");
             Claims claims = JwtUtil.parseJWT(jwtProperties.getUserSecretKey(), token);
             Long userId = Long.valueOf(claims.get(JwtClaimsConstant.USER_ID).toString());
             BaseContext.setCurrentId(userId);
@@ -39,5 +40,10 @@ public class JwtTokenUserInterceptor implements HandlerInterceptor {
             response.setStatus(401);
             return false;
         }
+    }
+    @Override
+    public void afterCompletion(HttpServletRequest request, HttpServletResponse response,
+                                Object handler, Exception ex) {
+        BaseContext.removeCurrentId();
     }
 }

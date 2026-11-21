@@ -1,92 +1,31 @@
-# Architecture Overview
-
-The platform separates semantic suggestion from execution authority. The LLM produces an
-untrusted proposal; deterministic server-side layers validate, authorize, persist, and execute
-business effects.
+# Sky Agent 架构
 
 ```mermaid
-flowchart TB
-    USER[User / Support Operator] --> CONSOLE[Operator Console]
-    CONSOLE --> AGENT[Agent Orchestration Layer]
-
-    AGENT --> LLM[LLM Semantic Proposal Layer\nUNTRUSTED PROPOSAL]
-    LLM --> PROVENANCE[Provenance Validation]
-    PROVENANCE --> COMPILER[Decision Compiler]
-    COMPILER --> POLICY[Policy Engine]
-    POLICY --> CONFIRM[Confirmation Gate]
-    CONFIRM --> AUTHORITY[Execution Authority]
-    AUTHORITY --> POSTGRES[(PostgreSQL)]
-
-    AGENT --> RAG[RAG / Knowledge Layer]
-    RAG --> QDRANT[(Qdrant)]
-
-    AGENT -. bounded operational evidence .-> OTEL[OpenTelemetry]
-    OTEL --> JAEGER[Jaeger]
-
-    AUTHORITY -. business tools and persistence .-> POSTGRES
-
-    classDef untrusted fill:#fff3cd,stroke:#856404,color:#5c4500
-    classDef authority fill:#d1e7dd,stroke:#0f5132,color:#0f5132
-    class LLM untrusted
-    class PROVENANCE,COMPILER,POLICY,CONFIRM,AUTHORITY authority
+flowchart TD
+    S([START]) --> L[load_context]
+    L -->|身份和安全检查通过| U[understand_request]
+    L -->|拒绝| R[respond]
+    U -->|订单操作| O[resolve_order]
+    U -->|政策问题| K[retrieve_knowledge]
+    U -->|闲聊、追问、人工引导| R
+    O -->|取消| C[confirm]
+    O -->|查询或催单| E[execute_tool]
+    O -->|未找到或拒绝| R
+    C -->|明确确认且未过期| E
+    C -->|放弃或过期| R
+    E --> R
+    K --> R
+    R --> F([END])
 ```
 
-> **LLM is not the execution authority.**
+`confirm` 通过 LangGraph interrupt 暂停。API 在同一用户、同一会话的锁内使用 Command(resume=...) 恢复；插入新问题会放弃原确认后开启新一轮图执行。一个图仍只有七个业务节点。
 
-Trust boundaries:
+身份来自 JWT 的 userId；Java 密钥派生规则与 Python 一致。JWT 位于 LangGraph runtime context，不进入持久化 state。数据库主键只由 Java 订单历史/详情解析；模型输出的订单号必须来自用户本轮文本。
 
-- LLM output is proposal-only and cannot establish customer scope, trusted identifiers, policy
-  outcomes, or confirmation state.
-- Provenance validation, the Decision Compiler, and the Policy Engine are deterministic validation
-  and authorization boundaries.
-- The Confirmation Gate binds approval to persisted action state; the Execution Authority owns the
-  final business mutation and its idempotency boundary.
-- Qdrant/RAG, memory, and observability provide contextual or diagnostic evidence. None is an
-  independent source of execution authority.
+Python 的 PostgreSQL 与 Java 的业务数据库职责分离：前者保存 checkpoint 和催单限频元数据，后者拥有订单状态和模拟支付状态。Python 不导入 SQLAlchemy，不复制订单业务表。会话锁与 checkpoint 使用独立连接池，避免持锁请求耗尽 checkpoint 连接。
 
-## Why LLM is not the execution authority
+写请求无自动重试。取消依赖 Java 的条件更新防止与接单竞争；Python 的执行前检查只用于尽早发现变化，不能取代 Java 最终校验。催单超时后保持限频，不能从订单状态反推是否已提醒。
 
-The platform separates four observable responsibilities:
+RAG：中文 Markdown → 切片 → bge-small-zh-v1.5 稠密向量 + 中文字符/二元词组稀疏向量 → Qdrant RRF → 带来源的原文摘录。新 collection 与旧英文/哈希向量索引隔离。
 
-- **Context:** Provides information only. Memory and RAG enrich understanding but cannot authorize
-  actions.
-- **Proposal:** The model produces semantic suggestions. Output remains untrusted.
-- **Decision:** Deterministic layers validate provenance, policy, risk, and admissibility.
-- **Authority:** Only controlled runtime paths can mutate state.
-
-The Operator Console presents these boundaries without exposing chain-of-thought or hidden model
-reasoning. For a short, evidence-scoped walkthrough, see the [demonstration scenarios](demo-scenarios.md).
-
-## Runtime contract
-
-The default runnable path uses `semantic_decision_v3`: the model emits a bounded semantic proposal,
-and the server-owned grounding, admissibility, compiler, typed validation, policy, confirmation,
-and execution layers retain authority. `direct_tool_v1` remains available only as an explicitly
-selected compatibility contract for historical evaluation or legacy integrations.
-
-## Deployment topology
-
-The executable reference stack separates the operator-facing frontend from the API and its shared
-state services. A production deployment places an ingress or load balancer in front of multiple
-API replicas:
-
-```mermaid
-flowchart LR
-    OP[Operator browser] --> INGRESS[Ingress / load balancer]
-    INGRESS --> API1[API replica]
-    INGRESS --> API2[API replica]
-    API1 --> PG[(PostgreSQL + checkpoints)]
-    API2 --> PG
-    API1 --> Q[(Qdrant snapshot)]
-    API2 --> Q
-    API1 --> OBJ[(Immutable evidence store)]
-    API2 --> OBJ
-    API1 -. bounded telemetry .-> OBS[OTel collector / metrics / logs / traces]
-    API2 -. bounded telemetry .-> OBS
-```
-
-PostgreSQL remains the shared source for business state, idempotency, tenant-scoped audit, and
-durable projections. Memory, RAG, and evidence storage inform or document decisions; they never
-grant execution authority. The repository provides a production-oriented reference topology,
-not a managed production service: ingress, TLS, identity/session integration, failover, backups,
-object-store retention, and multi-region orchestration remain deployment responsibilities.
+详细架构说明与 Mermaid 流程图见 [agent-flow.zh-CN.md](agent-flow.zh-CN.md)。

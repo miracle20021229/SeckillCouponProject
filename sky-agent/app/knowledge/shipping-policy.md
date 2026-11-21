@@ -1,14 +1,4 @@
-# Shipping Policy
+# 配送与催单
 
-## Processing
-
-Orders typically spend one to three business days in processing before carrier handoff. Processing times can be longer during promotions, holidays, or address verification.
-
-## Transit and delivery
-
-After carrier handoff, transit estimates depend on the selected service and destination. Tracking events may take time to appear after shipment. A delivery estimate is guidance rather than a guarantee, and carrier delays can change the expected date.
-
-## Delays
-
-For a delayed parcel, check the latest tracking event first. If tracking has not updated for several business days after the expected date, contact support with the order details.
-
+## 催单
+待接单、已接单或派送中的订单可以催单。催单会向商家发送提醒，不保证立即送达。同一用户同一订单短时间内只能催单一次，请耐心等待。具体配送进度以订单页面和商家回复为准。

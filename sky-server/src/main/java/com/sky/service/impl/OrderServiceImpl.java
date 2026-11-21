@@ -276,12 +276,18 @@ public class OrderServiceImpl implements OrderService {
      */
     @Override
     public void cancelOrder(Long id) {
-        Orders orders = Orders.builder()
-                .id(id)
-                .status(Orders.CANCELLED)
-                .cancelTime(LocalDateTime.now())
-                .build();
-        orderMapper.update(orders);
+        Orders existing = requireOwnedOrder(id);
+        if (Orders.CANCELLED.equals(existing.getStatus())) {
+            return;
+        }
+        // This project simulates payment. REFUND records a simulated refund only;
+        // no WeChat payment/refund API is called.
+        if (orderMapper.cancelForUser(id, BaseContext.getCurrentId()) != 1) {
+            Orders current = requireOwnedOrder(id);
+            if (!Orders.CANCELLED.equals(current.getStatus())) {
+                throw new OrderBusinessException(MessageConstant.ORDER_STATUS_ERROR);
+            }
+        }
     }
 
     /**
@@ -404,15 +410,9 @@ public class OrderServiceImpl implements OrderService {
      */
     @Override
     public void confirm(OrdersConfirmDTO ordersConfirmDTO) {
-        Orders orders = orderMapper.getById(ordersConfirmDTO.getId());
-        if (orders == null || !orders.getStatus().equals(Orders.TO_BE_CONFIRMED)) {
+        if (orderMapper.acceptPending(ordersConfirmDTO.getId()) != 1) {
             throw new OrderBusinessException(MessageConstant.ORDER_STATUS_ERROR);
         }
-        Orders updateOrders = Orders.builder()
-                .id(ordersConfirmDTO.getId())
-                .status(Orders.CONFIRMED)
-                .build();
-        orderMapper.update(updateOrders);
     }
 
     /**
@@ -439,8 +439,10 @@ public class OrderServiceImpl implements OrderService {
      */
     @Override
     public void remind(Long id) {
-        Orders orders = orderMapper.getById(id);
-        if (orders == null ) {
+        Orders orders = requireOwnedOrder(id);
+        if (!Orders.TO_BE_CONFIRMED.equals(orders.getStatus())
+                && !Orders.CONFIRMED.equals(orders.getStatus())
+                && !Orders.DELIVERY_IN_PROGRESS.equals(orders.getStatus())) {
             throw new OrderBusinessException(MessageConstant.ORDER_STATUS_ERROR);
         }
         Map<String,Object> map = new HashMap<>();
@@ -449,5 +451,13 @@ public class OrderServiceImpl implements OrderService {
         map.put("content","订单号:"+orders.getNumber());
         String json = JSON.toJSONString(map);
         webSocketServer.sendToAllClient(json);
+    }
+    private Orders requireOwnedOrder(Long id) {
+        Orders order = orderMapper.getById(id);
+        Long userId = BaseContext.getCurrentId();
+        if (order == null || userId == null || !userId.equals(order.getUserId())) {
+            throw new OrderBusinessException(MessageConstant.ORDER_NOT_FOUND);
+        }
+        return order;
     }
 }

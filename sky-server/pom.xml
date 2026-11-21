@@ -134,4 +134,21 @@
         </plugins>
     </build>
 
+    <profiles>
+        <!-- 云端交付边界：打包时排除含本地密钥和连接信息的 dev 配置。 -->
+        <profile>
+            <id>cloud-package</id>
+            <build>
+                <resources>
+                    <resource>
+                        <directory>src/main/resources</directory>
+                        <excludes>
+                            <exclude>application-dev.yml</exclude>
+                        </excludes>
+                    </resource>
+                </resources>
+            </build>
+        </profile>
+    </profiles>
+
 </project>

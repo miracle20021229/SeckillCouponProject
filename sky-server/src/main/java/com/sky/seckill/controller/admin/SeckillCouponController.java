@@ -5,6 +5,8 @@ import com.sky.dto.SeckillCouponPageQueryDTO;
 import com.sky.result.PageResult;
 import com.sky.result.Result;
 import com.sky.seckill.service.SeckillCouponAdminService;
+import com.sky.seckill.service.SeckillCouponInspectionService;
+import com.sky.vo.SeckillCouponInspectionVO;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import lombok.extern.slf4j.Slf4j;
@@ -28,14 +30,19 @@ public class SeckillCouponController {
 
     // 编排管理端秒杀券增删改查用例的应用服务。
     private final SeckillCouponAdminService seckillCouponAdminService;
+    // 只读检查独立于活动写入用例，不触发预扣、补偿或对账任务。
+    private final SeckillCouponInspectionService inspectionService;
 
     /**
      * 创建管理端秒杀券接口并注入应用服务。
      *
      * @param seckillCouponAdminService 管理端秒杀券应用服务
+     * @param inspectionService 活动只读检查服务
      */
-    public SeckillCouponController(SeckillCouponAdminService seckillCouponAdminService) {
+    public SeckillCouponController(SeckillCouponAdminService seckillCouponAdminService,
+                                  SeckillCouponInspectionService inspectionService) {
         this.seckillCouponAdminService = seckillCouponAdminService;
+        this.inspectionService = inspectionService;
     }
 
     /**
@@ -56,6 +63,15 @@ public class SeckillCouponController {
     @ApiOperation("秒杀券分页查询")
     public Result<PageResult> page(SeckillCouponPageQueryDTO queryDTO) {
         return Result.success(seckillCouponAdminService.pageQuery(queryDTO));
+    }
+
+    /**
+     * 同步返回MySQL活动快照与基础规则检查；沿用/admin路径的管理员JWT鉴权。
+     */
+    @GetMapping("/{id}/inspection")
+    @ApiOperation("秒杀券基础检查（只读）")
+    public Result<SeckillCouponInspectionVO> inspect(@PathVariable Long id) {
+        return Result.success(inspectionService.inspect(id));
     }
 
     /**

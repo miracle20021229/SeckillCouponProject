@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="苍穹外卖网页用户端，下单、购物车与订单提交演示。" />
+    <meta name="theme-color" content="#ffc200" />
+    <title>苍穹外卖 · 用户下单</title>
+    <link rel="icon" type="image/png" href="assets/logo-mini.png" />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#menu">跳到菜品列表</a>
+
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="./" aria-label="苍穹外卖用户端首页">
+          <img src="assets/logo.png" alt="苍穹外卖" />
+          <span class="portal-tag">用户端</span>
+        </a>
+
+        <nav class="main-nav" aria-label="主要导航">
+          <button class="nav-link is-active" type="button">点餐</button>
+          <button class="nav-link" id="historyButton" type="button">我的订单</button>
+        </nav>
+
+        <div class="header-actions">
+          <div class="connection-chip" id="connectionChip" title="当前数据来源">
+            <span class="connection-dot"></span>
+            <span id="connectionText">演示数据</span>
+          </div>
+          <button class="user-button" id="settingsButton" type="button" aria-haspopup="dialog">
+            <span class="user-avatar" aria-hidden="true">客</span>
+            <span class="user-copy">
+              <strong id="userStateText">游客体验</strong>
+              <small>联调身份设置</small>
+            </span>
+            <span aria-hidden="true">⌄</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero-shell" aria-labelledby="heroTitle">
+        <div class="hero-card">
+          <div class="hero-copy">
+            <div class="eyebrow">
+              <span class="status-dot" id="shopStatusDot"></span>
+              <span id="shopStatusText">今日营业中</span>
+            </div>
+            <h1 id="heroTitle">认真做好每一餐，<br />热气腾腾送到你身边。</h1>
+            <p>精选川味家常菜，现点现做。满 ¥20 起送，预计 35 分钟送达。</p>
+            <div class="hero-meta" aria-label="配送信息">
+              <span><strong>4.8</strong> 商家评分</span>
+              <span><strong>35</strong> 分钟送达</span>
+              <span><strong>¥0</strong> 配送费</span>
+            </div>
+          </div>
+          <div class="hero-badge" aria-hidden="true">
+            <span>今日</span>
+            <strong>鲜做</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="order-layout" aria-label="在线点餐">
+        <aside class="category-panel" aria-label="菜品分类">
+          <div class="panel-title">
+            <span>菜单分类</span>
+            <small id="categoryCount">0 类</small>
+          </div>
+          <div class="category-list" id="categoryList">
+            <div class="category-skeleton"></div>
+            <div class="category-skeleton"></div>
+            <div class="category-skeleton"></div>
+          </div>
+          <div class="service-note">
+            <span class="service-icon" aria-hidden="true">✦</span>
+            <div>
+              <strong>食材安心保障</strong>
+              <p>现点现做 · 品质可追溯</p>
+            </div>
+          </div>
+        </aside>
+
+        <section class="menu-panel" id="menu" aria-labelledby="menuTitle">
+          <div class="menu-heading">
+            <div>
+              <p class="section-kicker">MENU · 今日菜单</p>
+              <h2 id="menuTitle">正在准备菜单</h2>
+              <p id="menuSubtitle">稍等一下，美味马上呈现</p>
+            </div>
+            <label class="search-box">
+              <span aria-hidden="true">⌕</span>
+              <span class="sr-only">搜索菜品</span>
+              <input id="searchInput" type="search" placeholder="搜索当前分类" autocomplete="off" />
+            </label>
+          </div>
+
+          <div class="notice-strip" id="modeNotice">
+            <span aria-hidden="true">i</span>
+            <p><strong>当前为演示模式。</strong> 页面功能可以直接体验；填写用户 JWT 后可连接真实后端。</p>
+            <button type="button" id="noticeSettingsButton">连接后端</button>
+          </div>
+
+          <div class="product-grid" id="productGrid" aria-live="polite">
+            <article class="product-skeleton"></article>
+            <article class="product-skeleton"></article>
+            <article class="product-skeleton"></article>
+            <article class="product-skeleton"></article>
+          </div>
+        </section>
+
+        <aside class="cart-panel" aria-labelledby="cartTitle">
+          <div class="cart-heading">
+            <div>
+              <p class="section-kicker">YOUR ORDER</p>
+              <h2 id="cartTitle">我的餐篮</h2>
+            </div>
+            <button class="text-button" id="clearCartButton" type="button">清空</button>
+          </div>
+
+          <div class="cart-items" id="cartItems" aria-live="polite"></div>
+
+          <div class="cart-footer">
+            <dl class="price-breakdown">
+              <div><dt>商品小计</dt><dd id="subtotalPrice">¥0.00</dd></div>
+              <div><dt>打包费</dt><dd id="packingPrice">¥0.00</dd></div>
+              <div><dt>配送费</dt><dd>¥0.00</dd></div>
+            </dl>
+            <div class="total-row">
+              <span>合计</span>
+              <strong id="totalPrice">¥0.00</strong>
+            </div>
+            <button class="primary-button checkout-button" id="checkoutButton" type="button" disabled>
+              <span>去结算</span>
+              <small id="checkoutHint">请选择餐品</small>
+            </button>
+            <p class="safe-tip">下单前可再次确认地址、送达时间和备注</p>
+          </div>
+        </aside>
+      </section>
+    </main>
+
+    <div class="mobile-cart-bar" id="mobileCartBar">
+      <button class="mobile-cart-summary" id="mobileCartButton" type="button">
+        <span class="bag-icon" aria-hidden="true">餐</span>
+        <span class="cart-count" id="mobileCartCount">0</span>
+        <span><small>合计</small><strong id="mobileTotalPrice">¥0.00</strong></span>
+      </button>
+      <button class="mobile-checkout" id="mobileCheckoutButton" type="button" disabled>去结算</button>
+    </div>
+
+    <div class="modal" id="productModal" hidden>
+      <div class="modal-backdrop" data-close-modal="productModal"></div>
+      <section class="modal-card product-modal-card" role="dialog" aria-modal="true" aria-labelledby="productModalTitle">
+        <button class="modal-close" type="button" data-close-modal="productModal" aria-label="关闭">×</button>
+        <div class="product-modal-image-wrap">
+          <img id="productModalImage" src="assets/dish-placeholder.png" alt="" />
+        </div>
+        <div class="product-modal-content">
+          <p class="section-kicker">口味选择</p>
+          <h2 id="productModalTitle">菜品名称</h2>
+          <p id="productModalDescription"></p>
+          <div id="flavorGroups"></div>
+          <div class="product-modal-action">
+            <strong id="productModalPrice">¥0.00</strong>
+            <button class="primary-button" id="confirmAddButton" type="button">加入餐篮</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal" id="settingsModal" hidden>
+      <div class="modal-backdrop" data-close-modal="settingsModal"></div>
+      <section class="modal-card settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+        <button class="modal-close" type="button" data-close-modal="settingsModal" aria-label="关闭">×</button>
+        <p class="section-kicker">DEVELOPMENT CONNECTION</p>
+        <h2 id="settingsTitle">后端联调身份</h2>
+        <p class="modal-intro">当前后端仍使用微信登录。第一版网页端可粘贴一个有效的用户 JWT，连接真实菜品、购物车与下单接口。</p>
+        <label class="field-label" for="tokenInput">用户 JWT（请求头 authentication）</label>
+        <textarea id="tokenInput" rows="5" spellcheck="false" placeholder="粘贴 JWT；留空保存则回到演示模式"></textarea>
+        <div class="settings-hint">
+          <strong>仅限本地开发联调</strong>
+          <span>令牌只保存在当前浏览器 localStorage，不应在生产环境用这种方式登录。</span>
+        </div>
+        <div class="modal-actions">
+          <button class="secondary-button" id="useDemoButton" type="button">使用演示数据</button>
+          <button class="primary-button" id="saveTokenButton" type="button">保存并连接</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal" id="checkoutModal" hidden>
+      <div class="modal-backdrop" data-close-modal="checkoutModal"></div>
+      <section class="modal-card checkout-card" role="dialog" aria-modal="true" aria-labelledby="checkoutTitle">
+        <button class="modal-close" type="button" data-close-modal="checkoutModal" aria-label="关闭">×</button>
+        <p class="section-kicker">CONFIRM ORDER</p>
+        <h2 id="checkoutTitle">确认订单</h2>
+
+        <div class="checkout-section">
+          <div class="checkout-section-title">
+            <strong>送达地址</strong>
+            <small id="addressModeTip"></small>
+          </div>
+          <label class="sr-only" for="addressSelect">选择送达地址</label>
+          <select id="addressSelect"></select>
+          <div class="address-preview" id="addressPreview"></div>
+        </div>
+
+        <div class="checkout-grid">
+          <label>
+            <span>送达时间</span>
+            <select id="deliveryTimeSelect">
+              <option value="35">尽快送达（约 35 分钟）</option>
+              <option value="50">约 50 分钟后送达</option>
+              <option value="70">约 70 分钟后送达</option>
+            </select>
+          </label>
+          <label>
+            <span>餐具</span>
+            <select id="tablewareSelect">
+              <option value="auto">按餐量提供</option>
+              <option value="0">无需餐具</option>
+              <option value="1">1 份餐具</option>
+              <option value="2">2 份餐具</option>
+              <option value="3">3 份餐具</option>
+              <option value="4">4 份餐具</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="checkout-remark">
+          <span>订单备注</span>
+          <textarea id="remarkInput" rows="3" maxlength="80" placeholder="例如：少辣，不要香菜，放前台即可"></textarea>
+        </label>
+
+        <div class="checkout-summary">
+          <div><span>共 <b id="checkoutItemCount">0</b> 件商品</span><strong id="checkoutTotal">¥0.00</strong></div>
+          <p>提交后，订单将进入商家管理端的待接单列表。</p>
+        </div>
+        <button class="primary-button confirm-order-button" id="confirmOrderButton" type="button">确认下单</button>
+      </section>
+    </div>
+
+    <div class="modal" id="successModal" hidden>
+      <div class="modal-backdrop"></div>
+      <section class="modal-card success-card" role="dialog" aria-modal="true" aria-labelledby="successTitle">
+        <div class="success-mark" aria-hidden="true">✓</div>
+        <p class="section-kicker">ORDER RECEIVED</p>
+        <h2 id="successTitle">下单成功</h2>
+        <p id="successMessage">商家已收到你的订单，请耐心等待。</p>
+        <div class="order-number" id="successOrderNumber"></div>
+        <button class="primary-button" id="continueOrderButton" type="button">继续点餐</button>
+      </section>
+    </div>
+
+    <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+  </body>
+</html>

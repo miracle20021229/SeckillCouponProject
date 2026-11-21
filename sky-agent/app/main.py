@@ -1,94 +1,41 @@
 import logging
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
-from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from contextlib import ExitStack, asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.agent.llm.provider import LLMProvider
 from app.agent.runtime import AgentRuntime
 from app.api.router import api_router
+from app.clients.java import JavaClient
 from app.core.config import get_settings
-from app.core.database import engine
-from app.observability.middleware import instrument_fastapi
-from app.observability.tracing import configure_observability, shutdown_observability
-from app.persistence.checkpoint import build_checkpoint_provider
-
-settings = get_settings()
-logger = logging.getLogger(__name__)
-configure_observability(settings)
+from app.persistence.checkpoint import PostgresCheckpoints
+from app.rag.retrieval.service import KnowledgeRetriever
 
 
 @asynccontextmanager
-async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-    checkpoint_provider = build_checkpoint_provider(settings)
-    runtime: AgentRuntime | None = None
-    application.state.accepting_requests = False
-    try:
-        checkpoint_provider.initialize()
-        application.state.checkpoint_provider = checkpoint_provider
-        runtime = AgentRuntime(
-            checkpointer=checkpoint_provider.checkpointer,
-            checkpoint_backend=checkpoint_provider.backend,
+async def lifespan(app):
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    settings = get_settings()
+    with ExitStack() as resources:
+        checkpoints = PostgresCheckpoints(settings.checkpoint_url.get_secret_value())
+        resources.callback(checkpoints.close)
+        java = JavaClient(
+            settings.java_base_url,
+            timeout=settings.java_timeout,
+            read_retries=settings.java_read_retries,
+            token_header=settings.java_token_header,
         )
-        application.state.agent_runtime = runtime
-        application.state.accepting_requests = True
-        logger.info(
-            "Application startup complete.",
-            extra={
-                "lifecycle_status": "ready",
-                "checkpoint_backend": checkpoint_provider.backend.value,
-            },
+        resources.callback(java.close)
+        retriever = KnowledgeRetriever(settings)
+        resources.callback(retriever.close)
+        app.state.checkpoints = checkpoints
+        app.state.java = java
+        app.state.retriever = retriever
+        app.state.agent_runtime = AgentRuntime(
+            LLMProvider(settings), java, retriever, checkpoints, settings
         )
         yield
-    finally:
-        application.state.accepting_requests = False
-        logger.info("Application shutdown started.", extra={"lifecycle_status": "draining"})
-        if runtime is not None:
-            _safe_close("knowledge", runtime.close)
-        _safe_close("checkpoint", checkpoint_provider.close)
-        _safe_close("database", engine.dispose)
-        _safe_close("telemetry", shutdown_observability)
-        logger.info("Application shutdown complete.", extra={"lifecycle_status": "stopped"})
 
 
-def _safe_close(component: str, close: Callable[[], None]) -> None:
-    try:
-        close()
-    except Exception as error:
-        logger.warning(
-            "Application component cleanup failed.",
-            extra={
-                "lifecycle_component": component,
-                "lifecycle_error_type": type(error).__name__,
-            },
-        )
-
-
-app = FastAPI(title=settings.app_name, debug=settings.debug, lifespan=lifespan)
-
-
-@app.exception_handler(RequestValidationError)
-async def bounded_validation_error(request: Request, exc: RequestValidationError) -> Response:
-    """Return safe, actionable validation feedback for oversized chat input."""
-
-    too_long = request.url.path == "/agent/chat" and any(
-        list(error.get("loc", ()))[-1:] == ["message"]
-        and error.get("type") in {"string_too_long", "value_error.any_str.max_length"}
-        for error in exc.errors()
-    )
-    if too_long:
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detail": {
-                    "reason": "input_too_long",
-                    "message": "Your message is too long. Please shorten it.",
-                    "trace_event": "rejected_before_agent",
-                }
-            },
-        )
-    return await request_validation_exception_handler(request, exc)
-
-
-instrument_fastapi(app, settings)
+app = FastAPI(title="Sky Agent", lifespan=lifespan)
 app.include_router(api_router)

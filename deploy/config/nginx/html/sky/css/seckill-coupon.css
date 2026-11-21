@@ -1,0 +1,323 @@
+.seckill-extension-host {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(100vh - 64px);
+  overflow-x: hidden;
+  background: #f3f4f7;
+}
+
+.seckill-coupon-page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  padding: 20px;
+  overflow-x: hidden;
+  color: #333;
+  font-size: 14px;
+}
+
+.seckill-coupon-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: calc(100vh - 104px);
+  padding: 24px;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+}
+
+.seckill-coupon-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.seckill-coupon-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.seckill-coupon-field label {
+  white-space: nowrap;
+  color: #606266;
+}
+
+.seckill-coupon-input,
+.seckill-coupon-select {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  outline: none;
+  background: #fff;
+  color: #606266;
+  transition: border-color 0.2s;
+}
+
+.seckill-coupon-input {
+  width: 220px;
+}
+
+.seckill-coupon-select {
+  width: 130px;
+}
+
+.seckill-coupon-input:focus,
+.seckill-coupon-select:focus {
+  border-color: #ffc200;
+}
+
+.seckill-coupon-toolbar-actions {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.seckill-coupon-btn {
+  min-width: 76px;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  color: #606266;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.seckill-coupon-btn:hover:not(:disabled) {
+  border-color: #ffc200;
+  color: #e6ae00;
+}
+
+.seckill-coupon-btn-primary {
+  border-color: #ffc200;
+  background: #ffc200;
+  color: #333;
+}
+
+.seckill-coupon-btn-primary:hover:not(:disabled) {
+  border-color: #e6ae00;
+  background: #e6ae00;
+  color: #333;
+}
+
+.seckill-coupon-btn-text {
+  min-width: auto;
+  height: auto;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: #419eff;
+}
+
+.seckill-coupon-btn-danger {
+  color: #f56c6c;
+}
+
+.seckill-coupon-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.seckill-coupon-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #ebeef5;
+  border-radius: 4px;
+}
+
+.seckill-coupon-table {
+  width: 100%;
+  min-width: 1080px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.seckill-coupon-table th,
+.seckill-coupon-table td {
+  padding: 13px 10px;
+  border-bottom: 1px solid #ebeef5;
+  text-align: left;
+  vertical-align: middle;
+  word-break: break-word;
+}
+
+.seckill-coupon-table th {
+  background: #fafafa;
+  color: #909399;
+  font-weight: 500;
+}
+
+.seckill-coupon-table tbody tr:hover {
+  background: #fafafa;
+}
+
+.seckill-coupon-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.seckill-coupon-empty {
+  padding: 60px 20px !important;
+  text-align: center !important;
+  color: #909399;
+}
+
+.seckill-coupon-status {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: #f0f9eb;
+  color: #67c23a;
+  font-size: 12px;
+}
+
+.seckill-coupon-status-disabled {
+  background: #fef0f0;
+  color: #f56c6c;
+}
+
+.seckill-coupon-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+  color: #606266;
+}
+
+.seckill-coupon-page-btn {
+  min-width: 32px;
+  height: 32px;
+  border: 1px solid #dcdfe6;
+  border-radius: 3px;
+  background: #fff;
+  color: #606266;
+  cursor: pointer;
+}
+
+.seckill-coupon-page-btn.is-active {
+  border-color: #ffc200;
+  background: #ffc200;
+  color: #333;
+}
+
+.seckill-coupon-page-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.seckill-coupon-modal {
+  position: fixed;
+  z-index: 4000;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.seckill-coupon-modal[hidden] {
+  display: none;
+}
+
+.seckill-coupon-dialog {
+  width: min(680px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.2);
+}
+
+.seckill-coupon-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px;
+  border-bottom: 1px solid #ebeef5;
+}
+
+.seckill-coupon-dialog-header h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.seckill-coupon-dialog-close {
+  border: 0;
+  background: transparent;
+  color: #909399;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.seckill-coupon-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 20px;
+  padding: 22px;
+}
+
+.seckill-coupon-form-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.seckill-coupon-form-item-full {
+  grid-column: 1 / -1;
+}
+
+.seckill-coupon-form-item label {
+  color: #606266;
+}
+
+.seckill-coupon-required::before {
+  margin-right: 4px;
+  color: #f56c6c;
+  content: "*";
+}
+
+.seckill-coupon-form-item .seckill-coupon-input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.seckill-coupon-form-tip {
+  grid-column: 1 / -1;
+  margin: -4px 0 0;
+  color: #909399;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.seckill-coupon-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 16px 22px 20px;
+  border-top: 1px solid #ebeef5;
+}
+
+@media (max-width: 900px) {
+  .seckill-coupon-toolbar-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .seckill-coupon-form {
+    grid-template-columns: 1fr;
+  }
+
+  .seckill-coupon-form-item-full,
+  .seckill-coupon-form-tip {
+    grid-column: 1;
+  }
+}
