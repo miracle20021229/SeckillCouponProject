@@ -2,11 +2,11 @@
 
 一个以「外卖点餐」为业务主线的后端项目，由三部分组成：
 
-| 模块 | 位置 | 技术栈 | 一句话说明 |
-| --- | --- | --- | --- |
-| 传统后端 | `sky-server` | Spring Boot · MyBatis · MySQL · Redis · RocketMQ · WebSocket | 菜品浏览、购物车、下单、商家接单派送、统计报表 |
-| Redis 秒杀券 | `sky-server/.../seckill` | 独立秒杀 Redis · Lua · RocketMQ 事务消息 | 高并发领券：Redis 原子预扣、MQ 异步落库、失败治理与对账 |
-| 智能客服 Agent | `sky-agent` | Python 3.12 · FastAPI · LangGraph · PostgreSQL · Qdrant | 自然语言查订单、催单、取消订单（需确认）、知识问答 |
+| 模块 | 位置 | 一句话说明 |
+| --- | --- | --- |
+| 传统后端 | `sky-server` | 菜品浏览、购物车、下单、商家接单派送、统计报表 |
+| Redis 秒杀券 | `sky-server/.../seckill` | 高并发领券：Redis 原子预扣、MQ 异步落库、失败治理与对账 |
+| 智能客服 Agent | `sky-agent` | 自然语言查订单、催单、取消订单（需确认）、知识问答 |
 
 > 所有流程图都以 Mermaid 写在本文中，GitHub 会直接渲染；PNG 备份在 [`docs/diagrams/`](docs/diagrams/)。
 
