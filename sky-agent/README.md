@@ -1,19 +1,29 @@
 # Sky Agent
 
-苍穹外卖中文客服后端。Python 3.12、FastAPI、LangGraph 七节点、PostgreSQL checkpoint、Qdrant 中文混合检索。订单及用户的权威数据只由 Java API 提供，Agent 不直连 Java 业务数据库。
+餐饮订单系统的中文客服后端。Python 3.12、FastAPI、LangGraph 七节点、PostgreSQL checkpoint、Qdrant 中文混合检索。订单及用户的权威数据只由 Java API 提供，Agent 不直连 Java 业务数据库。
 
 ## 启动
+
+一键联调从仓库根目录执行：
+
+```bash
+bash deploy/scripts/start-full-stack.sh
+```
+
+脚本启动 Java Single 部署、PostgreSQL、Qdrant 和 Agent，并从 Java Compose 配置共享用户 JWT 密钥。LLM 配置放在私有 `.env` 中。端口、健康检查与停止命令见 [全栈联调](../deploy/README.md#全栈联调single--agent)。
+
+Java 已单独运行时，从本目录启动 Agent：
 
 ```sh
 cp .env.example .env
 # 填写与 Java 相同的用户 JWT 密钥，以及 LLM 配置
 uv sync --frozen
-docker compose up -d db qdrant
-uv run python -m scripts.rag_ingest
-uv run uvicorn app.main:app --reload
+docker compose up -d --wait db qdrant
+uv run --frozen python -m scripts.rag_ingest
+uv run --frozen uvicorn app.main:app --reload
 ```
 
-Java 后端须先运行本次配套改动。`JAVA_BASE_URL` 默认为 `http://localhost:8080`。`SKY_JWT_USER_SECRET_KEY` 对应 Java 的用户 JWT 密钥；Python 与 Java 均对其 UTF-8 内容做 SHA-256 后使用 HS256。请求头默认 `authentication`，可通过 `JAVA_TOKEN_HEADER` 配置。
+先启动同一仓库的 Java 后端。`JAVA_BASE_URL` 默认为 `http://localhost:8080`。`SKY_JWT_USER_SECRET_KEY` 对应 Java 的用户 JWT 密钥；Python 与 Java 均对其 UTF-8 内容做 SHA-256 后使用 HS256。请求头默认 `authentication`，可通过 `JAVA_TOKEN_HEADER` 配置。
 
 首次知识导入下载 `BAAI/bge-small-zh-v1.5`，输出 512 维归一化向量；需要访问 Hugging Face 或预先缓存模型。中文字符与二元词组生成稀疏向量，Qdrant 使用 RRF 融合。不使用英文重排器。知识回复直接摘录证据并附引用，不编造退款到账时间。
 
@@ -61,3 +71,5 @@ mvn -pl sky-server -am -Dtest=OrderAgentBoundaryTest -Dsurefire.failIfNoSpecifie
 Python 测试使用 fake LLM、测试 embedding、mock Java 和内存 checkpoint/Qdrant，不需要真实资金服务。真实 PostgreSQL、Qdrant、LLM 联调需要启动相应服务。旧场景映射见 [迁移验收清单](docs/migration-test-matrix.md)。
 
 更换 embedding 模型或切片规则时使用新的 `QDRANT_COLLECTION` 并重新导入；默认使用 `sky_knowledge_bge_zh_v1`，不复用旧向量索引。无需运行 Alembic 或 seed。
+
+七节点职责、订单归属和写操作约束见 [Agent 设计与安全](../docs/agent-design-and-safety.md)。

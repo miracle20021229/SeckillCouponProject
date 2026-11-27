@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export every README mermaid block marked with `<!-- diagram: name -->` to name.png."""
+"""Export every architecture and README Mermaid block marked with `<!-- diagram: name -->` to name.png."""
 import re
 import subprocess
 import sys
@@ -8,10 +8,10 @@ from pathlib import Path
 
 MMDC = ["npx", "-y", "@mermaid-js/mermaid-cli@11.17.1"]
 OUT = Path(__file__).resolve().parent
-README = OUT.parents[1] / "README.md"
+SOURCES = (OUT.parent / "architecture.md", OUT.parents[1] / "README.md")
 PATTERN = re.compile(r"<!-- diagram: ([\w-]+) -->\s*```mermaid\n(.*?)```", re.S)
 
-blocks = PATTERN.findall(README.read_text(encoding="utf-8"))
+blocks = [block for path in SOURCES for block in PATTERN.findall(path.read_text(encoding="utf-8"))]
 only = set(sys.argv[1:])
 with tempfile.TemporaryDirectory() as tmp:
     for name, source in blocks:

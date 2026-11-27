@@ -1,490 +1,184 @@
-# Sky：苍穹外卖 + 智能客服 Agent + Redis 秒杀券
+# 高并发餐饮订单秒杀与受控执行智能客服系统
 
-一个以「外卖点餐」为业务主线的后端项目，由三部分组成：
+Spring Boot 提供餐饮订单、领券与运营接口，FastAPI + LangGraph 提供订单查询、催单、确认取消和知识问答。
+秒杀通过 Redis Lua 原子预扣与 RocketMQ 事务消息衔接异步落库，通过回查、幂等消费和对账收敛账本。
+基础点餐 CRUD 底座演进自开源餐饮外卖原型，高并发秒杀一致性治理、多级缓存、容器高可用编排及 LangGraph 智能客服均为独立设计与实现。
 
-| 模块 | 位置 | 一句话说明 |
+## 工程指标
+
+| 场景 | 实测 | 核验 |
 | --- | --- | --- |
-| 传统后端 | `sky-server` | 菜品浏览、购物车、下单、商家接单派送、统计报表 |
-| Redis 秒杀券 | `sky-server/.../seckill` | 高并发领券：Redis 原子预扣、MQ 异步落库、失败治理与对账 |
-| 智能客服 Agent | `sky-agent` | 自然语言查订单、催单、取消订单（需确认）、知识问答 |
+| 10,000 突发 | HTTP P99 **409 ms**，范围 392–423 ms | 全量受理并对账 5/5，零错误 |
+| 15,000 突发 | HTTP P99 **1,250 ms**，范围 654–1,947 ms | 全量受理并对账 5/5，零错误 |
+| 20,000 突发 | HTTP P99 **1,797 ms** | 历史单轮、不同配置，全量受理、零错误、Redis 与 MySQL 各余 4,000 |
+| 低库存，5,000 次争抢 100 张券 | MySQL 行锁 **6,596 QPS / 706 ms** → Lua + 事务消息 **11,136 QPS / 396 ms** → 开预检查 **14,793 QPS / 287 ms** | 各档 3 轮，100 成功、4,900 售罄，零超卖、零重复 |
+| 持续写入，目标 500 RPS | 实到 496.6 RPS，HTTP P99 **2 ms** | 5/5 无持续积压，短时峰值 10，停压后归零 |
+| 持续写入，目标 1,000 / 1,500 RPS | HTTP P99 **4 / 5 ms**，落库可见 P99 上界约 **13.8 / 61.9 s** | 压测期间持续积压，停压后 Broker 快照归零；1,000 RPS 档有 6 笔回执失败但已落库 |
+| 展示多级缓存 | **28,645.8 QPS**，无缓存到 L1 + L2 的 P99 **18.57 → 8.53 ms** | 热点过期 1,000 并发成功，MySQL 仅回源 1 次 |
+| 本地故障演练 | Sentinel 提升 **5.83 s**，半消息回查约 **24.0 s**，对账修复约 **48–54 s** | 验证无健康副本时拒写、事务提交与回滚、库存冲突及死信补写 |
 
-> 所有流程图都以 Mermaid 写在本文中，GitHub 会直接渲染；PNG 备份在 [`docs/diagrams/`](docs/diagrams/)。
+压测为阿里云同 VPC 私网结果，服务机 16 vCPU / 32 GiB，发压机 4 vCPU / 8 GiB。
+多轮延迟和吞吐用中位数，低库存延迟列为 P99。故障演练使用本地独立环境。
+完整样本和口径见[压测复盘](docs/performance-and-tuning.md)与[故障演练报告](docs/fault-drills.md)。
 
-**目录**
+## 总体架构
 
-- [1. 总体业务说明](#1-总体业务说明)
-- [2. 智能客服 Agent](#2-智能客服-agent)
-- [3. 传统后端](#3-传统后端)
-- [4. Redis 秒杀券](#4-redis-秒杀券)
-- [5. 目录结构与启动](#5-目录结构与启动)
-
----
-
-## 1. 总体业务说明
-
-- **用户**通过微信小程序浏览菜品、加购物车、下单、领取秒杀券，也可以和客服 Agent 对话查询或取消订单。
-- **商家**通过管理端 Web 维护菜品/套餐/秒杀活动，接收 WebSocket 来单提醒并接单、派送。
-- **sky-server** 是订单与优惠券的唯一权威数据源；Agent 不直连业务库，只以用户身份调用 sky-server 接口。
-- **两个 Redis 实例职责分离**：普通 Redis 做展示缓存（可淘汰），秒杀 Redis 存库存与领取证据（`noeviction`、AOF、主从 + Sentinel）。
-- **RocketMQ** 承担三类消息：秒杀领取事务消息、秒杀失败治理/补偿消息、展示缓存失效广播。
-
-<!-- diagram: 00-overview -->
+<!-- diagram: readme-overview -->
 ```mermaid
 flowchart LR
-    subgraph Client["客户端"]
-        MP["微信小程序<br/>用户"]
-        WEB["管理端 Web<br/>商家"]
-    end
-
-    subgraph Agent["sky-agent（Python）"]
-        AG["FastAPI + LangGraph<br/>客服对话"]
-    end
-
-    NG["Nginx<br/>反向代理 / 负载均衡"]
-
-    subgraph Server["sky-server（Spring Boot，可多实例）"]
-        BIZ["传统业务<br/>菜品 · 购物车 · 订单 · 报表"]
-        SK["秒杀券<br/>Lua 预扣 + 事务消息"]
-    end
-
-    subgraph Infra["基础设施"]
-        MYSQL[("MySQL<br/>业务事实")]
-        CR[("普通 Redis<br/>展示缓存")]
-        SR[("秒杀 Redis<br/>库存 / 领取证据")]
-        MQ[["RocketMQ"]]
-    end
-
-    subgraph AgentInfra["Agent 依赖"]
-        PG[("PostgreSQL<br/>checkpoint")]
-        QD[("Qdrant<br/>知识向量")]
-        LLM["LLM<br/>意图识别"]
-    end
-
-    MP --> NG
-    WEB --> NG
-    MP -->|对话| AG
-    NG --> BIZ
-    NG --> SK
-    AG -->|"用户 JWT 调订单接口"| BIZ
-    AG --- PG
-    AG --- QD
-    AG --- LLM
-    BIZ --> MYSQL
-    BIZ --> CR
-    SK --> SR
-    SK --> MQ
-    MQ -->|异步落库| MYSQL
+    Client["小程序 / 管理端"] --> Gateway["Nginx"]
+    Gateway --> Java["Spring Boot / sky-server"]
+    Client -->|客服对话| Agent["FastAPI + LangGraph"]
+    Agent -->|用户 JWT / 订单 API| Java
+    Agent --> PG[("PostgreSQL checkpoint")]
+    Agent --> Q[("Qdrant 知识库")]
+    Agent --> Model["LLM 意图识别"]
+    Java --> Local["Caffeine L1"]
+    Local --> Cache[("展示 Redis L2")]
+    Cache -.回源.-> DB[("MySQL 业务账本")]
+    Java -->|Lua| Redis[("秒杀 Redis")]
+    Java -->|事务消息 / 治理 / 失效广播| MQ["RocketMQ"]
+    MQ -->|消费者 / 幂等落库| Java
+    Java --> DB
 ```
 
-**请求入口与鉴权**
+- Java 管理订单状态、优惠券库存与用户归属，对用户端、商家端和 Agent 提供明确的 API。
+- 展示路径按 Caffeine → Redis → MySQL 查找，热点逻辑过期可返回旧值并触发单次重建。
+- 管理端变更后失效 Redis，RocketMQ 广播通知各 Java 实例清理本地 L1。
+- 秒杀库专存库存、领取用户和流水证据。HA 模式使用一主两从与 Sentinel，健康副本不足时拒写。
+- Agent 通过 Java API 读取和更新业务；PostgreSQL 保存对话与限频元数据，Qdrant 存储知识索引。
 
-| 路径 | 拦截器 | 身份来源 |
-| --- | --- | --- |
-| `/admin/**`（除登录） | `JwtTokenAdminInterceptor` | 员工 JWT → `BaseContext` |
-| `/user/**`（除登录、店铺状态） | `JwtTokenUserInterceptor` | 用户 JWT → `BaseContext`，请求结束清理 ThreadLocal |
-| `POST /agent/chat` | sky-agent `JWT 依赖` | 与 Java 共用用户 JWT 密钥，`user_id` 只取自 token |
+## 秒杀事务与对账
 
----
-
-## 2. 智能客服 Agent
-
-代码：`sky-agent/app/agent/`
-
-**设计原则：LLM 只负责“听懂”，不负责“执行”。** LLM 输出结构化 `Decision{intent, reference, order_number}`；订单 ID 由服务端在当前用户的订单历史中解析；写操作前重新校验归属与状态；取消必须经过用户明确确认。
-
-### 2.1 一次对话请求的生命周期
-
-<!-- diagram: 10-agent-lifecycle -->
-```mermaid
-flowchart TD
-    REQ["POST /agent/chat<br/>authentication: 用户 JWT"] --> AUTH{"JWT 验签"}
-    AUTH -->|失败| R401["401"]
-    AUTH -->|成功| CONV["生成或校验 conversation_id<br/>格式 userId.uuid，必须属于当前用户"]
-    CONV --> LOCK["获取 PostgreSQL advisory lock<br/>同一会话串行执行"]
-    LOCK --> SNAP{"读取 checkpoint<br/>上次停在哪？"}
-    SNAP -->|"无挂起"| FRESH["新 state 跑完整图"]
-    SNAP -->|"停在 confirm"| RESUME["Command(resume=本次消息)<br/>恢复确认节点"]
-    SNAP -->|"停在其他节点"| DENY["拒绝自动重放写操作<br/>提示新建会话"]
-    RESUME -->|"原动作被放弃，且本次消息不是拒绝词"| FRESH
-    RESUME --> RESP["AgentResponse<br/>answer · pending_confirmation · citations"]
-    FRESH --> RESP
-```
-
-### 2.2 LangGraph 七节点路由
-
-实线是主路径；虚线表示节点已经写入 `answer`（拦截、无法解析、状态不允许等），直接短路到 `respond`。
-
-<!-- diagram: 11-agent-graph -->
-```mermaid
-flowchart TD
-    START([START]) --> LC["load_context<br/>身份一致性校验 · 越权话术拦截"]
-    LC --> UR["understand_request<br/>LLM 结构化输出 Decision"]
-    UR -->|"list_orders / order_detail<br/>remind / cancel"| RO["resolve_order<br/>在用户订单历史中定位订单<br/>查详情校验归属"]
-    UR -->|faq| RK["retrieve_knowledge<br/>Qdrant 混合检索 · 摘录式回答"]
-    RO -->|"cancel：需要确认"| CF["confirm<br/>interrupt 挂起，等待用户回复"]
-    RO -->|"查询 / 催单"| ET["execute_tool<br/>再查详情复核 → 调 Java 接口"]
-    CF -->|"明确确认且未过期"| ET
-    ET --> RP["respond<br/>组织回复 · 清理确认状态"]
-    RK --> RP
-    LC -.->|命中拦截| RP
-    UR -.->|"闲聊 / 转人工 / 澄清 / LLM 异常"| RP
-    RO -.->|"订单不存在 / 不属于用户 / 状态不允许"| RP
-    CF -.->|"拒绝 / 超时 / 插入新问题"| RP
-    RP --> END_([END])
-
-    classDef read fill:#d9edf7,stroke:#31708f,color:#123
-    classDef write fill:#fce8d5,stroke:#c46b16,color:#321
-    classDef know fill:#e4f2df,stroke:#43803b,color:#132
-    class RO read
-    class CF,ET write
-    class RK know
-```
-
-| 节点 | 职责 | 失败处理 |
-| --- | --- | --- |
-| `load_context` | 校验 state 与 runtime 的 `user_id`、`conversation_id` 一致；拦截“绕过规则 / 冒充他人”类表述 | 写入拒绝提示 |
-| `understand_request` | `with_structured_output(Decision)` 识别意图 | LLM 异常降级为 `clarify` |
-| `resolve_order` | 订单号必须出现在本轮原话；“最近一单”取历史第一条；查详情校验归属；`cancel` 仅允许状态 1、2 并生成绑定用户/动作/订单/状态的 `pending` | 追问或说明原因 |
-| `confirm` | `interrupt()` 返回确认提示；恢复时校验确认短语与 TTL（默认 300s） | 拒绝/过期/新问题 → 放弃原动作 |
-| `execute_tool` | 执行前再查详情；催单要求状态 2、3、4 且 60s 限频；写操作写 `sky.audit` 审计日志 | 写操作不自动重试，结果不确定时查状态 |
-| `retrieve_knowledge` | 稠密 + 稀疏召回各 20 条，RRF 融合取 4 条，最多摘录 2 段原文附引用 | 返回“知识服务暂不可用” |
-| `respond` | 统一格式化结果 | — |
-
-### 2.3 取消订单：两次 HTTP 请求的确认流程
-
-<!-- diagram: 12-agent-cancel -->
+<!-- diagram: readme-seckill -->
 ```mermaid
 sequenceDiagram
-    autonumber
     actor U as 用户
-    participant A as sky-agent
-    participant J as sky-server
-
-    U->>A: “取消订单 12345”
-    A->>J: historyOrders + orderDetail
-    J-->>A: 订单属于该用户，status=2
-    A->>A: resolve_order 生成 pending（绑定用户/订单/状态，TTL 5 分钟）
-    A->>A: confirm 调用 interrupt()，checkpoint 保存挂起状态
-    A-->>U: 请回复“确认”以取消订单 12345
-
-    U->>A: “确认”（同一 conversation_id）
-    A->>A: Command(resume) 恢复，校验确认短语与 TTL
-    A->>J: orderDetail（再次核对归属与状态未变化）
-    A->>J: PUT /user/order/cancel/{id}
-    Note over J: UPDATE ... WHERE id AND user_id AND status IN (1,2)<br/>已取消则幂等成功
-    alt 成功
-        J-->>A: code=1
-        A-->>U: 已取消
-    else 超时 / 5xx（写操作不重试）
-        A->>J: orderDetail 查询最终状态
-        A-->>U: status=6 视为已取消，否则回复“结果未知”
-    end
-```
-
-### 2.4 知识问答（RAG）
-
-<!-- diagram: 13-agent-rag -->
-```mermaid
-flowchart LR
-    subgraph Offline["离线导入"]
-        MD["knowledge/*.md"] --> CH["按标题 / 段落切片"]
-        CH --> DV["bge-small-zh 稠密向量"]
-        CH --> SV["中文单字 + 二元词组稀疏向量"]
-    end
-    DV --> QD[("Qdrant")]
-    SV --> QD
-    subgraph Online["在线检索（intent = faq）"]
-        Q["用户问题"] --> HY["稠密 top20 + 稀疏 top20"]
-        HY --> RRF["RRF 融合取 4 条"]
-        RRF --> ANS["摘录 ≤ 2 段原文 + 引用"]
-    end
-    QD --> HY
-```
-
----
-
-## 3. 传统后端
-
-代码：`sky-server/src/main/java/com/sky/`
-
-### 3.1 用户下单到商家完成
-
-<!-- diagram: 20-backend-order -->
-```mermaid
-flowchart TD
-    subgraph User["用户端（小程序）"]
-        LOGIN["微信登录<br/>code → openid，新用户自动注册，签发 JWT"]
-        BROWSE["浏览分类 / 菜品 / 套餐<br/>多级缓存读取（见 3.3）"]
-        CART["购物车<br/>同款商品数量累加"]
-        SUBMIT["提交订单 @Transactional<br/>校验地址簿 · 配送距离 ≤ 5km · 购物车非空<br/>写 orders + order_detail，清空购物车"]
-        LOGIN --> BROWSE --> CART --> SUBMIT
-    end
-
-    SUBMIT --> PAID["模拟支付：订单直接为<br/>待接单 + 已支付"]
-    PAID --> WS["WebSocket 推送来单提醒（type=1）"]
-
-    subgraph Merchant["商家端（管理端 Web）"]
-        DECIDE{"接单？"}
-        CONFIRM["接单<br/>条件更新 WHERE status=2"]
-        DELIVERY["派送"]
-        COMPLETE["完成"]
-        REJECT["拒单 → 已取消"]
-        DECIDE -->|是| CONFIRM --> DELIVERY --> COMPLETE
-        DECIDE -->|否| REJECT
-    end
-
-    WS --> DECIDE
-```
-
-用户在订单生命周期中还可以：**取消**（状态 1、2，条件更新防并发）、**催单**（状态 2、3、4，WebSocket type=2）、**再来一单**（订单明细回填购物车）。这三个动作也是 Agent 调用的接口。
-
-### 3.2 订单状态机
-
-<!-- diagram: 21-backend-order-state -->
-```mermaid
-stateDiagram-v2
-    state "1 待付款" as S1
-    state "2 待接单" as S2
-    state "3 已接单" as S3
-    state "4 派送中" as S4
-    state "5 已完成" as S5
-    state "6 已取消" as S6
-
-    [*] --> S2: 提交订单（模拟支付）
-    [*] --> S1: 预留状态（当前下单不经过）
-    S1 --> S6: 用户取消 / 超时 15 分钟自动取消
-    S2 --> S3: 商家接单
-    S2 --> S6: 用户取消 / 商家拒单
-    S3 --> S4: 商家派送
-    S4 --> S5: 商家完成 / 每日 1 点自动完成
-    S5 --> [*]
-    S6 --> [*]
-```
-
-> 接单（`status=2 → 3`）与用户取消（`status IN (1,2) → 6`）都是数据库条件更新，并发时只有一个能成功。
-
-### 3.3 展示数据多级缓存（菜品 / 套餐 / 秒杀券列表）
-
-读路径：Caffeine（L1）→ 普通 Redis 逻辑过期（L2）→ MySQL。写路径：事务提交后精确失效 + MQ 广播。
-
-**读路径**
-
-<!-- diagram: 22-backend-cache-read -->
-```mermaid
-flowchart TD
-    R0["查询请求"] --> L1{"L1 Caffeine 命中？"}
-    L1 -->|命中| RET(["返回"])
-    L1 -->|"未命中<br/>同实例同 key 只加载一次"| L2{"L2 普通 Redis 状态"}
-    L2 -->|未过期| RET
-    L2 -->|已逻辑过期| OLD["先返回旧值<br/>后台线程加锁重建"]
-    L2 -->|"key 缺失 / 损坏"| MUTEX["Redisson 互斥锁<br/>单请求查 MySQL 重建<br/>空结果也缓存，防穿透"]
-    L2 -->|Redis 不可用| DB["降级直查 MySQL"]
-    MUTEX --> RET
-```
-
-**写路径**
-
-<!-- diagram: 23-backend-cache-write -->
-```mermaid
-flowchart TD
-    W0["管理端修改菜品 / 套餐 @Transactional"] --> EV["发布 DisplayCacheInvalidationEvent"]
-    EV -->|AFTER_COMMIT| EVICT["清本机 L1<br/>持与重建相同的锁删除 L2"]
-    EVICT --> BC[["RocketMQ 广播"]]
-    BC --> ALL["每个实例清 L1 并再删一次 L2"]
-    BC -.->|广播失败| TTL["短 L1 TTL 兜底"]
-```
-
-### 3.4 其他后端能力
-
-| 能力 | 实现 |
-| --- | --- |
-| 店铺营业状态 | 普通 Redis `status` 键，用户端可匿名查询 |
-| 来单 / 催单提醒 | `WebSocketServer` 广播给商家端 |
-| 定时任务 | `OrderTask`：每分钟取消超时 15 分钟的待付款订单；每天 1 点完成派送中订单 |
-| 工作台 / 报表 | 营业额、用户、订单、销量 Top10 统计 |
-| 公共字段填充 | `@AutoFill` + AOP 自动写创建/更新时间与操作人 |
-| 文件上传 | 阿里云 OSS |
-
----
-
-## 4. Redis 秒杀券
-
-代码：`sky-server/src/main/java/com/sky/seckill/`
-
-**核心思路：用户请求只走 Redis，MySQL 异步落库；MySQL 是最终事实，Redis 是预扣证据。** 任何一步失败都有明确去向：重试、隔离、待对账，最后由定时任务按证据修复。
-
-### 4.1 全景
-
-<!-- diagram: 30-seckill-overview -->
-```mermaid
-flowchart LR
-    P1["① 活动预热<br/>MySQL → 秒杀 Redis"] --> P2["② 用户领取（同步）<br/>事务半消息 + Lua 原子预扣"]
-    P2 --> P3["③ 异步落库<br/>Consumer 单事务写 MySQL"]
-    P3 -->|失败| P4["④ 失败分级<br/>重试 / 隔离 / 待对账"]
-    P4 --> P5["⑤ 对账修复<br/>单条对账 · 受控修复 · 活动总账"]
-```
-
-秒杀 Redis 中每个活动三个 key（`{couponId}` 为 hash tag，保证 Lua 访问的 key 落在同一 slot）：
-
-| Key | 类型 | 内容 |
-| --- | --- | --- |
-| `seckill:coupon:{id}:activity` | Hash | `status` `startTime` `endTime` `stock` `cleanupTime` |
-| `seckill:coupon:{id}:users` | Set | 已领取的 userId（一人一单） |
-| `seckill:coupon:{id}:claims` | Hash | `claimId → userId`（事务回查与对账证据） |
-
-### 4.2 活动管理与 Redis 同步
-
-<!-- diagram: 31-seckill-warmup -->
-```mermaid
-flowchart TD
-    ADMIN["管理端：新增 / 修改（仅停用态）/ 启停"] --> TX[("MySQL 事务<br/>seckill_coupon")]
-    TX -->|"AFTER_COMMIT<br/>SeckillCouponChangedEvent"| LSN["SeckillCouponCacheListener"]
-    BOOT["应用启动 ApplicationReady"] --> INIT["SeckillCouponStartupInitializer"]
-
-    LSN -->|"增改：只刷列表<br/>启停：列表 + 活动 Hash"| SYNC["SeckillCouponCacheSyncService<br/>始终以 MySQL 为准重建"]
-    INIT -->|"预热列表<br/>未结束活动快照缺失才重建"| SYNC
-
-    SYNC --> LIST["可领取列表缓存<br/>普通 Redis · 逻辑过期 30s"]
-    SYNC --> ACT["秒杀 Redis 活动 Hash<br/>启用：全量初始化<br/>停用：只改 status"]
-
-    SYNC -.->|任一步失败| CMP[["补偿 Topic"]]
-    CMP --> CC["CompensationConsumer<br/>再次调用同步服务，失败由 Broker 重试"]
-```
-
-### 4.3 用户领取（同步链路）
-
-<!-- diagram: 32-seckill-claim -->
-```mermaid
-sequenceDiagram
-    autonumber
-    actor U as 用户
-    participant S as ClaimService
-    participant B as RocketMQ Broker
-    participant L as TransactionListener
+    participant API as Java API / 事务监听器
+    participant MQ as RocketMQ
     participant R as 秒杀 Redis
-
-    U->>S: POST /user/seckillCoupon/claim/{id}
-    S->>S: 取 userId，生成 claimId(UUID)
-    S->>B: sendInTransaction 发送半消息（消费者不可见）
-    B-->>L: executeLocalTransaction
-    L->>R: EVAL seckillCoupon.lua
-    Note over R: 未初始化 3 → 停用 4 → 未开始 5 → 已结束 6<br/>SISMEMBER 已领 2 → 库存不足 1<br/>HINCRBY stock -1 · SADD users · HSET claims
-    R-->>L: 返回码
-    alt 0 成功
-        L-->>B: COMMIT（消息对 Consumer 可见）
-        S-->>U: 返回 claimId，“领取中”
-    else 1 ~ 6 业务失败
-        L-->>B: ROLLBACK（半消息丢弃）
-        S-->>U: 已抢完 / 限领一张 / 未开始 …
-    else Redis 异常或超时
-        L-->>B: UNKNOWN
-        S-->>U: 提交失败，请稍后查看券包或重试
-        B->>L: 稍后异步 checkLocalTransaction（可能在另一实例）
-        L->>R: claims 中是否有该 claimId？
-        L-->>B: 有 → COMMIT，无 → ROLLBACK
+    participant C as 消费者 / 对账任务
+    participant DB as MySQL
+    U->>API: POST 领取
+    opt 已开启预检查
+        API->>R: 只读资格判断，业务拒绝直接返回
     end
-    U->>S: GET /claim/{claimId}/status 轮询结果
+    API->>MQ: 发送事务半消息
+    API->>R: Lua 原子校验、扣库存、记录用户与 claimId
+    alt 预扣成功
+        API->>MQ: COMMIT
+        API-->>U: claimId / 领取中
+    else 明确业务拒绝
+        API->>MQ: ROLLBACK
+        API-->>U: 售罄 / 已领等
+    else 本地结果未知
+        MQ->>API: Broker 异步回查
+        API->>R: 查询 claimId 证据
+        API-->>MQ: 根据证据提交或回滚
+    end
+    MQ->>C: 投递已提交消息
+    C->>DB: 幂等写领取记录 + 条件扣库存
+    opt 冲突或重试耗尽
+        C->>MQ: 治理 Topic
+        C->>DB: CAS 抢占与租约，对账后补写或转人工
+    end
+    U->>API: 按已知 claimId 查询结果
 ```
 
-领取结果查询 `getClaimStatus`：`user_coupon` 有记录 → **SUCCESS**；治理表为 `QUARANTINED` / `MANUAL_REQUIRED` → **FAILED**；其他情况一律 **PROCESSING**（不泄露其他用户的 claimId 是否存在）。
+领取回执表示异步受理。客户端持有 `claimId` 时查询 `GET /user/seckillCoupon/claim/{claimId}/status`。
+传输失败可能发生在写入之后。拿不到回执时先查券包核对，避免盲目重放写请求。
+最终核验覆盖 MySQL 库存差、唯一领取、Redis 两类证据、Redis 库存及 MQ 积压。
+消费者分类、活动状态、CAS 租约与总账流程见[系统架构](docs/architecture.md)。
 
-### 4.4 异步落库与失败分级
+## LangGraph 受控执行
 
-<!-- diagram: 33-seckill-consume -->
+<!-- diagram: readme-agent -->
 ```mermaid
 flowchart TD
-    MSG[["主 Topic 领取消息"]] --> CHK{"解码 / 必填字段 / 版本"}
-    CHK -->|不合法| QUA
-    CHK -->|合法| TX["persist() 单个 MySQL 事务<br/>① claimId 已存在 → 幂等成功<br/>② coupon + user 已领过 → 冲突<br/>③ UPDATE stock-1 WHERE stock > 0<br/>④ INSERT user_coupon（唯一索引）"]
-    TX -->|成功| ACK(["ACK"])
-    TX -->|异常| POL{"RetryPolicy 分类"}
-
-    POL -->|"瞬时 DB 异常<br/>首次唯一键竞争"| RETRY["抛出异常<br/>Broker 延迟重投（≤ 5 次）"]
-    POL -->|"Redis 已扣但 MySQL 库存冲突<br/>用户已领过 · 券不存在<br/>重试后唯一键仍冲突"| REC["RECONCILE"]
-    POL -->|"非瞬时 DB 异常<br/>claimId 冲突 · 未知异常"| QUA["QUARANTINE"]
-
-    RETRY -->|重试耗尽| DLQ[["死信队列"]] --> DLC["DeadLetterConsumer"]
-    REC --> GOV
-    QUA --> GOV
-    DLC --> GOV[["治理 Topic<br/>同步发送成功后才 ACK 原消息"]]
-    GOV --> FC["FailureConsumer<br/>幂等写入 seckill_coupon_claim_failure"]
+    Start([START]) --> Load["load_context"]
+    Load --> Intent["understand_request"]
+    Intent -->|订单业务| Resolve["resolve_order"]
+    Intent -->|FAQ| RAG["retrieve_knowledge"]
+    Resolve -->|取消| Confirm["confirm"]
+    Resolve -->|查询 / 催单| Execute["execute_tool"]
+    Confirm -->|明确确认且有效| Execute
+    Execute --> Reply["respond"]
+    RAG --> Reply
+    Load -.拦截.-> Reply
+    Intent -.澄清 / 降级.-> Reply
+    Resolve -.归属或状态校验失败.-> Reply
+    Confirm -.过期 / 拒绝 / 新问题.-> Reply
+    Reply --> End([END])
 ```
 
-### 4.5 失败治理状态机（对账 6A + 修复 6B）
+- **身份**　Java 与 Agent 共享用户 JWT 密钥。会话与用户绑定，请求正文中的身份字段不覆盖验签结果。
+- **决策**　LLM 返回结构化意图。服务端从当前用户的订单历史解析目标，Java 根据用户身份执行归属与状态校验。
+- **写入**　取消需要跨请求的显式确认，确认绑定用户、订单、动作及原状态。催单通过 PostgreSQL 限频。
+- **不确定结果**　写请求超时后避免自动重放。取消查询最新状态，催单保留未知结果及限频记录。
+- **知识**　稠密与稀疏召回经 RRF 融合，回答摘录来源。检查点与审计日志排除 JWT。
 
-`ReconciliationTask` 每 30 秒执行：先对账（6A）再修复（6B）。每条记录都通过 **CAS + 租约** 抢占，多实例不会重复处理，实例宕机后租约过期可被接管。
+更多约束和异常分支见 [Agent 设计与安全](docs/agent-design-and-safety.md)。
 
-<!-- diagram: 34-seckill-governance -->
-```mermaid
-stateDiagram-v2
-    [*] --> RECONCILE_PENDING: RECONCILE
-    [*] --> DEAD_LETTERED: 重试耗尽
-    [*] --> QUARANTINED: QUARANTINE
+## 瓶颈诊断与调优
 
-    RECONCILE_PENDING --> PROCESSING: 6A 抢占
-    DEAD_LETTERED --> PROCESSING: 6A 抢占
-    RECHECK_PENDING --> PROCESSING: 退避到期
+1. 预热初期 Java 每请求 CPU 仍在下降。改用 8 轮、共 40,000 次独立预热，末两轮 **344.2 → 338.0 μs/请求**，变化 **1.80%**。
+2. 历史 20,000 突发采样总量 **26.330 vCPU·s**，Nginx 占 **56.97%**，Java **29.39%**，Broker **7.96%**。保留事务消息，优先处理网关连接和热路径成本。
+3. Nginx 的 128 MiB 上限触发 15 次 OOM kill。失败轮客户端观测到 307 次成功，而 MySQL 确认 857 单。正式轮把 Nginx 上限提至 1 GiB，并扩充文件描述符、连接数、上游长连接与访问日志缓冲。
+4. Java 复用按密钥派生的签名对象与解析器，高频正常日志降级。压测档保留 Redis AOF everysec，关闭 RDB 定时快照，并解除指定中间件 CPU 配额。
+5. 1,000 / 1,500 RPS 的受理速率超过单条消费与落库速率，积压体现了削峰成本。下一步可对比批量拉取、批量落库与合并库存扣减。
 
-    PROCESSING --> RESOLVED: MySQL 已有该 claimId
-    PROCESSING --> REPAIR_PENDING: Redis claims 与 users 证据完整
-    PROCESSING --> RECHECK_PENDING: 证据暂缺且未超 30 分钟
-    PROCESSING --> MANUAL_REQUIRED: 证据冲突或超时
+各项改动、可复验命令、账本口径和逐档实测见[压测与调优](docs/performance-and-tuning.md)。
 
-    REPAIR_PENDING --> REPAIRING: 6B 抢占
-    REPAIRING --> RESOLVED: 复用 persist 补落库并二次核验
-    REPAIRING --> REPAIR_PENDING: 瞬时异常，退避重试
-    REPAIRING --> MANUAL_REQUIRED: 业务冲突或次数耗尽
+## 全栈快速启动
 
-    QUARANTINED --> [*]: 人工处理
-    MANUAL_REQUIRED --> [*]: 人工处理
-    RESOLVED --> [*]
+本地需要 Docker Compose、Java 17 构建环境、Python 3.12 和 uv。构建脚本可用 Docker 内的 Maven。
+从仓库根目录执行：
+
+```bash
+bash deploy/scripts/start-full-stack.sh
 ```
 
-### 4.6 活动总账核对（6C）
+脚本复用 `single` 部署，首次缺少 JAR 时自动构建。Java 已改动时，先运行 `bash deploy/scripts/build-app.sh` 刷新 JAR。
+Agent 在本机前台运行，PostgreSQL 与 Qdrant 用独立 Compose 项目，首次知识导入需要可用的模型缓存或联网下载。
+LLM 相关配置从私有 `sky-agent/.env` 读取，可由 `sky-agent/.env.example` 初始化。
+脚本从 Java Compose 配置读取同一用户签名密钥，并将 Agent 的 Java 地址指向发布端口。
 
-<!-- diagram: 35-seckill-settlement -->
-```mermaid
-flowchart TD
-    T["SettlementTask（每分钟第 15 秒）"] --> NEW["为已结束活动创建结算记录"]
-    NEW --> GRAB{"CAS + 租约抢占"}
-    GRAB -->|未抢到| SKIP["跳过"]
-    GRAB -->|抢到| SNAP["读取快照<br/>MySQL：总库存、剩余库存、领取数<br/>Redis：剩余库存、users 数、claims 数<br/>未解决治理记录数"]
-    SNAP --> OK{"已领数量全部相等<br/>且未解决治理数 = 0？"}
-    OK -->|是| CON["CONSISTENT"]
-    OK -->|否，活动结束 < 2 小时| RCK["RECHECK_PENDING<br/>等待对账修复后再核对"]
-    OK -->|否，活动结束 ≥ 2 小时| MAN["MANUAL_REQUIRED 告警"]
+```bash
+curl --fail http://127.0.0.1:8000/health
+bash deploy/scripts/verify.sh single
 ```
 
-“已领数量全部相等”指：`总库存 − MySQL 剩余 = MySQL 领取数 = Redis users 数 = Redis claims 数 = 总库存 − Redis 剩余`。
+`Ctrl+C` 停止前台 Agent。下面的命令停止容器并保留数据卷：
 
-### 4.7 可靠性要点
+```bash
+docker compose --project-directory sky-agent stop
+bash deploy/scripts/stop.sh single
+```
 
-| 风险 | 处理 |
+IDE 开发、单机、HA 和双后端模式的端口及数据卷说明见[部署手册](deploy/README.md)。
+对话请求与确认协议见 [Agent 使用手册](sky-agent/README.md)。
+
+## 回归测试
+
+```bash
+mvn test
+mvn -pl sky-server -am -Dtest=OrderAgentBoundaryTest,SeckillCouponInspectionTests,LocalTestLoginControllerTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+(cd sky-agent && uv run --frozen pytest)
+```
+
+Java 测试覆盖订单归属、状态竞争、秒杀巡检与测试登录 Profile。
+Python 测试用可控的 LLM、Java 与持久化替身覆盖路由和工具边界。
+JMeter Token CSV 生成器需要显式启用及隔离测试数据，详见[压测操作手册](deploy/perf/README.md)。
+
+## 仓库导航
+
+| 路径 | 内容 |
 | --- | --- |
-| 超卖 | Lua 单线程原子判断 + 扣减；MySQL 再用 `WHERE stock > 0` 条件扣减 |
-| 一人多单 | Redis `users` 集合 + MySQL `(coupon_id, user_id)` 唯一索引 |
-| Redis 扣了但消息没发出 | 事务消息：Lua 成功才 COMMIT，异常走 Broker 回查 `claims` |
-| 消息重复消费 | `claimId` 幂等：已存在直接成功 |
-| 落库失败 | 分级：瞬时重试 → 死信；可修复 → 待对账；不可修复 → 隔离 |
-| 治理消息丢失 | 治理 Topic 同步发送成功才 ACK 原消息，否则原消息重投 |
-| Redis 数据丢失 | 秒杀 Redis `noeviction` + AOF；HA 部署一主两从 + Sentinel、`min-replicas-to-write=1`；启动时按 MySQL 修复活动快照 |
-| 多实例并发治理 | 治理记录 CAS 抢占 + 租约 + processing token |
+| [sky-server](sky-server/) | Spring Boot、订单流转、秒杀事务与对账 |
+| [sky-common](sky-common/) / [sky-pojo](sky-pojo/) | 缓存、JWT、公用组件与数据结构 |
+| [sky-agent](sky-agent/) | FastAPI、LangGraph、知识库与 Python 回归 |
+| [deploy](deploy/) / [sql](sql/) | Compose、配置、脚本、初始化与迁移 SQL |
+| [docs](docs/) | 架构、调优、演练、Agent 边界与图源 |
 
----
-
-## 5. 目录结构与启动
-
-```text
-.
-├── sky-server/        # Spring Boot 主服务（传统业务 + seckill 包）
-├── sky-common/        # 工具类、CacheClient、JWT、异常
-├── sky-pojo/          # Entity / DTO / VO
-├── sky-agent/         # Python 客服 Agent
-├── sql/               # 初始化与迁移脚本
-├── deploy/            # Docker Compose（dev / single / ha）与脚本
-└── docs/diagrams/     # 流程图 PNG 备份（由 README 自动生成）
-```
-
-- 后端部署与本机开发：[`deploy/README.md`](deploy/README.md)
-- Agent 启动与对话协议：[`sky-agent/README.md`](sky-agent/README.md)
-- 重新导出流程图：`python3 docs/diagrams/render.py`（需要 Node.js，自动通过 npx 调用 mermaid-cli）
+更多状态机见[详细架构](docs/architecture.md)，图形备份见[图集](docs/diagrams/)。
