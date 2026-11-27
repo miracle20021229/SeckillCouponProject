@@ -1,5 +1,9 @@
 # 高并发餐饮订单秒杀与受控执行智能客服系统
 
+![Java 17](https://img.shields.io/badge/Java%2017-b07219) ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-46851a) ![MySQL 8.0](https://img.shields.io/badge/MySQL%208.0-286284) ![Redis Sentinel](https://img.shields.io/badge/Redis%20Sentinel-b33b33) ![RocketMQ 5](https://img.shields.io/badge/RocketMQ%205-3d5c89) ![FastAPI](https://img.shields.io/badge/FastAPI-007568) ![LangGraph](https://img.shields.io/badge/LangGraph-435960) ![Qdrant](https://img.shields.io/badge/Qdrant-a52e4f)
+
+<p align="center"><a href="docs/architecture.md">架构全景与状态机</a> ｜ <a href="docs/performance-and-tuning.md">压测与调优实录</a> ｜ <a href="docs/fault-drills.md">高可用故障演练</a> ｜ <a href="docs/agent-design-and-safety.md">Agent 安全设计</a> ｜ <a href="deploy/README.md">部署与全栈联调</a></p>
+
 Spring Boot 提供餐饮订单、领券与运营接口，FastAPI + LangGraph 提供订单查询、催单、确认取消和知识问答。
 秒杀通过 Redis Lua 原子预扣与 RocketMQ 事务消息衔接异步落库，通过回查、幂等消费和对账收敛账本。
 基础点餐 CRUD 底座演进自开源餐饮外卖原型，高并发秒杀一致性治理、多级缓存、容器高可用编排及 LangGraph 智能客服均为独立设计与实现。
