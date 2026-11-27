@@ -9,4 +9,3 @@ sky:
       sentinel:
         master: ""
         nodes: []
-
