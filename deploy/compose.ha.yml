@@ -1,5 +1,38 @@
 name: sky-take-out-ha
 services:
+  # The upstream image runs as rocketmq; fresh named volumes are root-owned.
+  rmq-volume-init:
+    image: apache/rocketmq:5.5.0
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["sh", "-ec"]
+    command:
+    - |
+      owner="$$(id -u rocketmq):$$(id -g rocketmq)"
+      for dir in /volumes/*; do
+        if [ "$$(stat -c '%u:%g' "$$dir")" != "$$owner" ]; then
+          chown -R "$$owner" "$$dir"
+        fi
+      done
+    volumes:
+    - namesrv-a-store:/volumes/namesrv-a-store
+    - namesrv-a-logs:/volumes/namesrv-a-logs
+    - namesrv-b-store:/volumes/namesrv-b-store
+    - namesrv-b-logs:/volumes/namesrv-b-logs
+    - controller-n0-store:/volumes/controller-n0-store
+    - controller-n0-logs:/volumes/controller-n0-logs
+    - controller-n1-store:/volumes/controller-n1-store
+    - controller-n1-logs:/volumes/controller-n1-logs
+    - controller-n2-store:/volumes/controller-n2-store
+    - controller-n2-logs:/volumes/controller-n2-logs
+    - broker-a-n0-store:/volumes/broker-a-n0-store
+    - broker-a-n0-logs:/volumes/broker-a-n0-logs
+    - broker-a-n1-store:/volumes/broker-a-n1-store
+    - broker-a-n1-logs:/volumes/broker-a-n1-logs
+    - broker-b-n0-store:/volumes/broker-b-n0-store
+    - broker-b-n0-logs:/volumes/broker-b-n0-logs
+    - broker-b-n1-store:/volumes/broker-b-n1-store
+    - broker-b-n1-logs:/volumes/broker-b-n1-logs
   mysql:
     image: mysql:8.0
     restart: unless-stopped
@@ -259,7 +292,6 @@ services:
         max-file: '3'
   namesrv-a:
     image: apache/rocketmq:5.5.0
-    working_dir: /home/rocketmq/rocketmq-5.5.0
     environment:
       JAVA_OPT_EXT: -Xms128m -Xmx256m -XX:MaxDirectMemorySize=256m
     command:
@@ -271,6 +303,9 @@ services:
     - ./config/rocketmq/ha/namesrv-a.properties:/config/namesrv-a.properties:ro
     - namesrv-a-store:/home/rocketmq/store
     - namesrv-a-logs:/home/rocketmq/logs
+    depends_on:
+      rmq-volume-init:
+        condition: service_completed_successfully
     healthcheck:
       test:
       - CMD-SHELL
@@ -291,7 +326,6 @@ services:
         max-file: '3'
   namesrv-b:
     image: apache/rocketmq:5.5.0
-    working_dir: /home/rocketmq/rocketmq-5.5.0
     environment:
       JAVA_OPT_EXT: -Xms128m -Xmx256m -XX:MaxDirectMemorySize=256m
     command:
@@ -303,6 +337,9 @@ services:
     - ./config/rocketmq/ha/namesrv-b.properties:/config/namesrv-b.properties:ro
     - namesrv-b-store:/home/rocketmq/store
     - namesrv-b-logs:/home/rocketmq/logs
+    depends_on:
+      rmq-volume-init:
+        condition: service_completed_successfully
     healthcheck:
       test:
       - CMD-SHELL
@@ -323,7 +360,6 @@ services:
         max-file: '3'
   controller-n0:
     image: apache/rocketmq:5.5.0
-    working_dir: /home/rocketmq/rocketmq-5.5.0
     environment:
       JAVA_OPT_EXT: -Xms128m -Xmx256m -XX:MaxDirectMemorySize=256m
     command:
@@ -335,6 +371,9 @@ services:
     - ./config/rocketmq/ha/controller-n0.properties:/config/controller-n0.properties:ro
     - controller-n0-store:/home/rocketmq/store
     - controller-n0-logs:/home/rocketmq/logs
+    depends_on:
+      rmq-volume-init:
+        condition: service_completed_successfully
     healthcheck:
       test:
       - CMD-SHELL
@@ -355,7 +394,6 @@ services:
         max-file: '3'
   controller-n1:
     image: apache/rocketmq:5.5.0
-    working_dir: /home/rocketmq/rocketmq-5.5.0
     environment:
       JAVA_OPT_EXT: -Xms128m -Xmx256m -XX:MaxDirectMemorySize=256m
     command:
@@ -367,6 +405,9 @@ services:
     - ./config/rocketmq/ha/controller-n1.properties:/config/controller-n1.properties:ro
     - controller-n1-store:/home/rocketmq/store
     - controller-n1-logs:/home/rocketmq/logs
+    depends_on:
+      rmq-volume-init:
+        condition: service_completed_successfully
     healthcheck:
       test:
       - CMD-SHELL
@@ -387,7 +428,6 @@ services:
         max-file: '3'
   controller-n2:
     image: apache/rocketmq:5.5.0
-    working_dir: /home/rocketmq/rocketmq-5.5.0
     environment:
       JAVA_OPT_EXT: -Xms128m -Xmx256m -XX:MaxDirectMemorySize=256m
     command:
@@ -399,6 +439,9 @@ services:
     - ./config/rocketmq/ha/controller-n2.properties:/config/controller-n2.properties:ro
     - controller-n2-store:/home/rocketmq/store
     - controller-n2-logs:/home/rocketmq/logs
+    depends_on:
+      rmq-volume-init:
+        condition: service_completed_successfully
     healthcheck:
       test:
       - CMD-SHELL
@@ -419,7 +462,6 @@ services:
         max-file: '3'
   broker-a-n0:
     image: apache/rocketmq:5.5.0
-    working_dir: /home/rocketmq/rocketmq-5.5.0
     environment:
       JAVA_OPT_EXT: -Xms128m -Xmx768m -XX:MaxDirectMemorySize=256m
     command:
@@ -441,6 +483,8 @@ services:
       start_period: 30s
     mem_limit: 1536m
     depends_on:
+      rmq-volume-init:
+        condition: service_completed_successfully
       namesrv-a:
         condition: service_healthy
       namesrv-b:
@@ -462,7 +506,6 @@ services:
         max-file: '3'
   broker-a-n1:
     image: apache/rocketmq:5.5.0
-    working_dir: /home/rocketmq/rocketmq-5.5.0
     environment:
       JAVA_OPT_EXT: -Xms128m -Xmx768m -XX:MaxDirectMemorySize=256m
     command:
@@ -484,6 +527,8 @@ services:
       start_period: 30s
     mem_limit: 1536m
     depends_on:
+      rmq-volume-init:
+        condition: service_completed_successfully
       namesrv-a:
         condition: service_healthy
       namesrv-b:
@@ -505,7 +550,6 @@ services:
         max-file: '3'
   broker-b-n0:
     image: apache/rocketmq:5.5.0
-    working_dir: /home/rocketmq/rocketmq-5.5.0
     environment:
       JAVA_OPT_EXT: -Xms128m -Xmx768m -XX:MaxDirectMemorySize=256m
     command:
@@ -527,6 +571,8 @@ services:
       start_period: 30s
     mem_limit: 1536m
     depends_on:
+      rmq-volume-init:
+        condition: service_completed_successfully
       namesrv-a:
         condition: service_healthy
       namesrv-b:
@@ -548,7 +594,6 @@ services:
         max-file: '3'
   broker-b-n1:
     image: apache/rocketmq:5.5.0
-    working_dir: /home/rocketmq/rocketmq-5.5.0
     environment:
       JAVA_OPT_EXT: -Xms128m -Xmx768m -XX:MaxDirectMemorySize=256m
     command:
@@ -570,6 +615,8 @@ services:
       start_period: 30s
     mem_limit: 1536m
     depends_on:
+      rmq-volume-init:
+        condition: service_completed_successfully
       namesrv-a:
         condition: service_healthy
       namesrv-b:

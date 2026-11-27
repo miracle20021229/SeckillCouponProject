@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Copy evidence before container recreation.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest=${1:?Supply a new output directory}
+mkdir "$dest"
+apps=$(perf/compose ps -q app)
+nginx=$(perf/compose ps -q nginx)
+sleep 2
+for app in $apps; do
+    mkdir "$dest/$app"
+    docker cp "$app:/tmp/sky-tomcat-access" "$dest/$app/tomcat"
+    for file in $(docker exec "$app" sh -c 'ls /tmp/sky-gc.log*'); do
+        docker cp "$app:$file" "$dest/$app/"
+    done
+done
+docker cp "$nginx:/tmp/sky-nginx-timing.log" "$dest/nginx.log"

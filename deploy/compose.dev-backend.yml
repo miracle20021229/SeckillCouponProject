@@ -1,0 +1,10 @@
+# Reuse the dev project and its named volumes with containerized Java clients.
+services:
+  rmqbroker:
+    volumes:
+      - ./config/rocketmq/single/broker.conf:/home/rocketmq/rocketmq-5.5.0/conf/broker.conf:ro
+  nginx:
+    ports:
+      - "127.0.0.1:18080:80"
+    volumes:
+      - ./config/nginx/nginx.backend.conf:/etc/nginx/nginx.conf:ro

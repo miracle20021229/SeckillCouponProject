@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="领券固定到达率">
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+    </TestPlan>
+    <hashTree>
+      <OpenModelThreadGroup guiclass="OpenModelThreadGroupGui" testclass="OpenModelThreadGroup" testname="固定速率">
+        <stringProp name="OpenModelThreadGroup.schedule">rate(${__P(rate,500)}/sec) random_arrivals(${__P(seconds,90)} sec)</stringProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+      </OpenModelThreadGroup>
+      <hashTree>
+        <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="一次性用户和券组合">
+          <stringProp name="filename">${__P(data)}</stringProp><stringProp name="fileEncoding">UTF-8</stringProp>
+          <stringProp name="variableNames">authentication,coupon</stringProp><boolProp name="ignoreFirstLine">true</boolProp>
+          <stringProp name="delimiter">,</stringProp><boolProp name="quotedData">false</boolProp>
+          <boolProp name="recycle">false</boolProp><boolProp name="stopThread">true</boolProp>
+          <stringProp name="shareMode">shareMode.all</stringProp>
+        </CSVDataSet><hashTree/>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="claim">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+          <stringProp name="HTTPSampler.domain">${__P(host)}</stringProp><stringProp name="HTTPSampler.port">${__P(port,80)}</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp><stringProp name="HTTPSampler.method">POST</stringProp>
+          <stringProp name="HTTPSampler.path">/user/seckillCoupon/claim/${coupon}</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <stringProp name="HTTPSampler.connect_timeout">10000</stringProp><stringProp name="HTTPSampler.response_timeout">30000</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="用户令牌">
+            <collectionProp name="HeaderManager.headers"><elementProp name="authentication" elementType="Header">
+              <stringProp name="Header.name">authentication</stringProp><stringProp name="Header.value">${authentication}</stringProp>
+            </elementProp></collectionProp>
+          </HeaderManager><hashTree/>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="核对业务受理">
+            <stringProp name="scriptLanguage">groovy</stringProp><stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">if (prev.isSuccessful()) {
+    def body = new groovy.json.JsonSlurper().parse(prev.getResponseData())
+    if (body.code != 1 || !body.data) { AssertionResult.setFailure(true) }
+}</stringProp>
+          </JSR223Assertion><hashTree/>
+        </hashTree>
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>

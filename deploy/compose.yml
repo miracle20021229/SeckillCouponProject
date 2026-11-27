@@ -5,6 +5,23 @@ x-default-logging: &id001
     max-size: 20m
     max-file: '3'
 services:
+  # The upstream image runs as rocketmq; fresh named volumes are root-owned.
+  rmq-volume-init:
+    image: apache/rocketmq:5.5.0
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["sh", "-ec"]
+    command:
+    - |
+      owner="$$(id -u rocketmq):$$(id -g rocketmq)"
+      for dir in /volumes/*; do
+        if [ "$$(stat -c '%u:%g' "$$dir")" != "$$owner" ]; then
+          chown -R "$$owner" "$$dir"
+        fi
+      done
+    volumes:
+    - rocketmq-store:/volumes/rocketmq-store
+    - rocketmq-logs:/volumes/rocketmq-logs
   mysql:
     image: mysql:8.0
     restart: unless-stopped
@@ -105,6 +122,8 @@ services:
     image: apache/rocketmq:5.5.0
     restart: unless-stopped
     depends_on:
+      rmq-volume-init:
+        condition: service_completed_successfully
       rmqnamesrv:
         condition: service_healthy
     environment:

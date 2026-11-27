@@ -1,0 +1,42 @@
+services:
+  app:
+    scale: 1
+    cpus: ${PERF_APP_CPUS:-0}
+    mem_limit: 2g
+    environment:
+      SERVER_TOMCAT_MAX_CONNECTIONS: "20000"
+      SERVER_TOMCAT_ACCEPT_COUNT: "${PERF_ACCEPT_COUNT:-4096}"
+      SERVER_TOMCAT_THREADS_MAX: "${PERF_THREADS:-300}"
+      SERVER_TOMCAT_THREADS_MIN_SPARE: "${PERF_MIN_SPARE:-10}"
+      SECKILL_CLAIM_PRECHECK_ENABLED: "${PERF_PRECHECK:-false}"
+      LOGGING_LEVEL_COM_SKY_MAPPER: "${PERF_MAPPER_LOG:-WARN}"
+      LOGGING_LEVEL_COM_SKY_SERVICE: "${PERF_SERVICE_LOG:-INFO}"
+      LOGGING_LEVEL_COM_SKY_CONTROLLER: "${PERF_CONTROLLER_LOG:-INFO}"
+      SERVER_TOMCAT_ACCESSLOG_ENABLED: "true"
+      SERVER_TOMCAT_ACCESSLOG_DIRECTORY: /tmp/sky-tomcat-access
+      SERVER_TOMCAT_ACCESSLOG_PATTERN: >-
+        request_id=%{X-Request-ID}i nginx_proxy_start_s=%{X-Nginx-Proxy-Start}i
+        tomcat_start_ms=%{begin:msec}t tomcat_end_ms=%{end:msec}t
+        elapsed_ms=%D status=%s method=%m path=%U
+      JAVA_TOOL_OPTIONS: >-
+        -Xms1g -Xmx1g -XX:MaxMetaspaceSize=256m
+        -Xlog:gc*,safepoint:file=/tmp/sky-gc.log:time,uptime,level,tags:filecount=5,filesize=10m
+  rmqbroker:
+    cpus: 0
+  redis-seckill:
+    cpus: 0
+    command:
+      - sh
+      - -c
+      - exec redis-server /usr/local/etc/redis/redis.conf --requirepass "$${REDIS_PASSWORD}" --save ""
+  mysql:
+    cpus: 0
+  nginx:
+    mem_limit: 1g
+    memswap_limit: 1g
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    volumes:
+      - ./config/nginx/${PERF_NGINX_CONF:-nginx.backend.conf}:/etc/nginx/nginx.conf:ro

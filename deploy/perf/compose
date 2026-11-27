@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")/.."
+files=(-f compose.yml -f compose.perf.yml)
+if [[ ${PERF_REPLICAS:-1} == 2 ]]; then
+  files+=(-f compose.perf-dual.yml)
+fi
+exec docker compose --env-file env/docker.env -p sky-take-out-single "${files[@]}" "$@"

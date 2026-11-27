@@ -1,0 +1,5 @@
+# Opt-in comparison on one service host; Docker DNS returns both app addresses.
+services:
+  app:
+    scale: 2
+    ports: !reset []

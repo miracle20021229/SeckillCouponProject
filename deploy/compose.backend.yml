@@ -1,0 +1,26 @@
+name: sky-take-out-backend
+
+services:
+  app:
+    extends:
+      file: compose.yml
+      service: app
+    scale: 2
+    depends_on: !reset {}
+    ports: !reset []
+    environment:
+      SERVER_TOMCAT_ACCEPT_COUNT: "4096"
+      SERVER_TOMCAT_ACCESSLOG_ENABLED: "true"
+      SERVER_TOMCAT_ACCESSLOG_DIRECTORY: /tmp/sky-tomcat-access
+      SERVER_TOMCAT_ACCESSLOG_PATTERN: >-
+        request_id=%{X-Request-ID}i nginx_proxy_start_s=%{X-Nginx-Proxy-Start}i
+        tomcat_start_ms=%{begin:msec}t tomcat_end_ms=%{end:msec}t
+        elapsed_ms=%D status=%s method=%m path=%U
+      JAVA_TOOL_OPTIONS: >-
+        -Xms256m -Xmx768m -XX:MaxMetaspaceSize=256m
+        -Xlog:gc*,safepoint:file=/tmp/sky-gc.log:time,uptime,level,tags:filecount=5,filesize=10m
+
+networks:
+  sky-network:
+    external: true
+    name: sky-take-out-dev_sky-network

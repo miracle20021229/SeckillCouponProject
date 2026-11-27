@@ -7,10 +7,15 @@ if [[ ! -f env/docker.env ]]; then
 fi
 if grep -q CHANGE_ME env/docker.env; then echo 'docker.env 仍有未填写的占位符' >&2; exit 1; fi
 "${COMPOSE[@]}" config --quiet
-if [[ "$MODE" = dev ]]; then
-  "${COMPOSE[@]}" up -d mysql redis-cache redis-seckill rmqnamesrv rmqbroker nginx
+if [[ "$MODE" = dev || "$MODE" = dev-backend ]]; then
+  up_args=(-d)
+  if [[ "$MODE" = dev-backend ]]; then up_args+=(--wait); fi
+  "${COMPOSE[@]}" up "${up_args[@]}" mysql redis-cache redis-seckill rmqnamesrv rmqbroker nginx
 else
   test -f app/sky-server-1.0-SNAPSHOT.jar || { echo '缺少 JAR：先执行 bash deploy/scripts/build-app.sh，或在完整交付包中启动。' >&2; exit 1; }
+  if [[ "$MODE" = backend ]]; then
+    bash "$DEPLOY_DIR/scripts/start.sh" dev-backend
+  fi
   "${COMPOSE[@]}" up -d --build
 fi
 "${COMPOSE[@]}" ps
