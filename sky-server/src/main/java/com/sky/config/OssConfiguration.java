@@ -13,7 +13,7 @@ public class OssConfiguration {
     @Bean
     //创建aliossutils对象
     public AliOssUtil aliOssUtil(AliOssProperties aliOssProperties) {
-        log.info("开始创建阿里云上传工具类对象: {}",aliOssProperties);
+        log.info("开始创建阿里云上传工具类对象");
         return  new AliOssUtil(aliOssProperties.getEndpoint(),
                     aliOssProperties.getAccessKeyId(),
                     aliOssProperties.getAccessKeySecret(),

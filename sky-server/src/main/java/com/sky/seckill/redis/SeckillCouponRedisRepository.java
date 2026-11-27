@@ -133,7 +133,18 @@ public class SeckillCouponRedisRepository {
             throw new IllegalArgumentException("优惠券ID、用户ID和领取流水ID不能为空");
         }
         // 流程3-步骤10：Redis在一次Lua执行中完成校验、扣库存、记录用户和claimId，并返回0～6。
-        return stringRedisTemplate.execute(seckillCouponLuaScript, List.of(ACTIVITY_KEY_TEMPLATE.formatted(couponId), CLAIMED_USERS_KEY_TEMPLATE.formatted(couponId), CLAIM_TRANSACTIONS_KEY_TEMPLATE.formatted(couponId)), String.valueOf(userId), claimId);
+        return stringRedisTemplate.execute(seckillCouponLuaScript, claimKeys(couponId), String.valueOf(userId), claimId);
+    }
+
+    /** 复用同一套资格判断；预检查通过后仍须在本地事务中原子预扣。 */
+    public Long precheck(Long couponId, Long userId) {
+        return stringRedisTemplate.execute(seckillCouponLuaScript, claimKeys(couponId),
+                String.valueOf(userId), "", "check");
+    }
+
+    private List<String> claimKeys(Long couponId) {
+        return List.of(ACTIVITY_KEY_TEMPLATE.formatted(couponId), CLAIMED_USERS_KEY_TEMPLATE.formatted(couponId),
+                CLAIM_TRANSACTIONS_KEY_TEMPLATE.formatted(couponId));
     }
 
     /**

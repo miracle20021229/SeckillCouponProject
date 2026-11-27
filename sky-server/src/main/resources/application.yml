@@ -80,6 +80,7 @@ sky:
       failure-topic: ${SECKILL_COUPON_CLAIM_FAILURE_TOPIC:sky-seckill-coupon-claim-failure}
       failure-consumer-group: ${SECKILL_COUPON_CLAIM_FAILURE_CONSUMER_GROUP:sky-seckill-coupon-claim-failure-consumer}
   seckill-coupon:
+    precheck-enabled: ${SECKILL_CLAIM_PRECHECK_ENABLED:false}
     claim-reconciliation:
       # 流程6在本地和部署环境使用同一内部调度入口，不向业务端暴露failureId。
       enabled: ${SECKILL_CLAIM_RECONCILIATION_ENABLED:true}

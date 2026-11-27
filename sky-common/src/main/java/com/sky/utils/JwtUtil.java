@@ -1,6 +1,7 @@
 package com.sky.utils;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import javax.crypto.SecretKey;
@@ -9,9 +10,14 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Date;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 
 public class JwtUtil {
+    private static final ConcurrentMap<String, SecretKey> SIGNING_KEYS = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<String, JwtParser> PARSERS = new ConcurrentHashMap<>();
+
     /**
      * 生成jwt使用Hs256算法, 私匙使用固定秘钥
      * @param secretKey jwt秘钥
@@ -21,7 +27,7 @@ public class JwtUtil {
     public static String createJWT(String secretKey, long ttlMillis, Map<String, Object> claims) {
         long expMillis = System.currentTimeMillis() + ttlMillis;
         Date exp = new Date(expMillis);
-        return Jwts.builder().claims(claims).signWith(createSigningKey(secretKey)).expiration(exp).compact();
+        return Jwts.builder().claims(claims).signWith(signingKey(secretKey)).expiration(exp).compact();
     }
 
     /**
@@ -30,7 +36,13 @@ public class JwtUtil {
      * @param token     加密后的token
      */
     public static Claims parseJWT(String secretKey, String token) {
-        return Jwts.parser().verifyWith(createSigningKey(secretKey)).build().parseSignedClaims(token).getPayload();
+        JwtParser parser = PARSERS.computeIfAbsent(secretKey,
+                key -> Jwts.parser().verifyWith(signingKey(key)).build());
+        return parser.parseSignedClaims(token).getPayload();
+    }
+
+    private static SecretKey signingKey(String secretKey) {
+        return SIGNING_KEYS.computeIfAbsent(secretKey, JwtUtil::createSigningKey);
     }
 
     /**

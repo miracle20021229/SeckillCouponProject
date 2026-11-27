@@ -3,6 +3,7 @@ package com.sky.seckill.mq.producer;
 import com.sky.seckill.constant.SeckillCouponClaimConstant;
 import com.sky.seckill.mq.message.SeckillCouponClaimMessage;
 import com.sky.seckill.mq.transaction.SeckillCouponClaimTransactionContext;
+import com.sky.seckill.redis.SeckillCouponRedisRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.client.producer.LocalTransactionState;
 import org.apache.rocketmq.client.producer.SendStatus;
@@ -25,6 +26,8 @@ public class SeckillCouponClaimProducer {
     private final RocketMQTemplate rocketMQTemplate;
     // 秒杀券领取主Topic名称。
     private final String topic;
+    private final SeckillCouponRedisRepository claimRepository;
+    private final boolean precheckEnabled;
 
     /**
      * 创建秒杀券领取事务消息生产者。
@@ -34,7 +37,11 @@ public class SeckillCouponClaimProducer {
      */
     public SeckillCouponClaimProducer(
             RocketMQTemplate rocketMQTemplate,
-            @Value("${sky.rocketmq.seckill-coupon-claim.topic:sky-seckill-coupon-claim}") String topic) {
+            @Value("${sky.rocketmq.seckill-coupon-claim.topic:sky-seckill-coupon-claim}") String topic,
+            SeckillCouponRedisRepository claimRepository,
+            @Value("${sky.seckill-coupon.precheck-enabled:false}") boolean precheckEnabled) {
+        this.claimRepository = claimRepository;
+        this.precheckEnabled = precheckEnabled;
         this.rocketMQTemplate = rocketMQTemplate;
         this.topic = topic;
     }
@@ -46,6 +53,13 @@ public class SeckillCouponClaimProducer {
         // 发送前校验：Producer和Consumer共同复用消息结构完整性规则。
         if (payload == null || !payload.hasRequiredFields()) {
             throw new IllegalArgumentException("秒杀券领取消息数据不完整");
+        }
+
+        if (precheckEnabled) {
+            Long decision = claimRepository.precheck(payload.getCouponId(), payload.getUserId());
+            if (!SeckillCouponClaimConstant.SUCCESS.equals(decision)) {
+                return decision;
+            }
         }
 
         // 流程3-步骤4：创建仅在Producer本地使用的Context；构造器写入消息，Lua结果暂时为null。
@@ -84,7 +98,7 @@ public class SeckillCouponClaimProducer {
             throw new IllegalStateException("秒杀券领取事务返回未知状态，claimId=" + payload.getClaimId());
         }
 
-        log.info("秒杀券领取事务消息处理完成，claimId={}，msgId={}，preDeductResult={}", payload.getClaimId(), sendResult.getMsgId(), preDeductResult);
+        log.debug("秒杀券领取事务消息处理完成，claimId={}，msgId={}，preDeductResult={}", payload.getClaimId(), sendResult.getMsgId(), preDeductResult);
         return preDeductResult;
     }
 }

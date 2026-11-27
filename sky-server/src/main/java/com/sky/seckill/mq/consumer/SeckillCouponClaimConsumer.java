@@ -86,12 +86,12 @@ public class SeckillCouponClaimConsumer implements RocketMQListener<MessageExt> 
             return;
         }
 
-        log.info("开始持久化秒杀券领取消息，messageId={}，claimId={}，couponId={}，userId={}",
+        log.debug("开始持久化秒杀券领取消息，messageId={}，claimId={}，couponId={}，userId={}",
                 sourceMessage.getMsgId(), message.getClaimId(), message.getCouponId(), message.getUserId());
         try {
             // 流程4-步骤14：调用独立持久化Service，事务边界从persist()进入。
             persistenceService.persist(message);
-            log.info("秒杀券领取消息持久化完成，claimId={}", message.getClaimId());
+            log.debug("秒杀券领取消息持久化完成，claimId={}", message.getClaimId());
         } catch (SeckillCouponClaimPersistenceException exception) {
             handleClassifiedFailure(sourceMessage, decodeResult, exception.getFailureCode(), exception);
         } catch (DuplicateKeyException exception) {

@@ -70,7 +70,7 @@ public class SeckillCouponUserClaimServiceImpl implements SeckillCouponUserClaim
             result = claimProducer.sendInTransaction(message);
         } catch (RuntimeException exception) {
             log.error("秒杀券领取请求提交失败，claimId={}，couponId={}，userId={}", claimId, couponId, userId, exception);
-            throw new CouponBusinessException("领取请求提交失败，请稍后查询券包或重试");
+            throw new CouponBusinessException("领取结果暂未确认，请先查询券包");
         }
 
         // 流程3-步骤12的结果回到业务层：Lua成功返回claimId，其他返回码转换为对应业务异常。

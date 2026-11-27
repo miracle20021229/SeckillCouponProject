@@ -59,7 +59,7 @@ public class SeckillCouponController {
     @PostMapping("/claim/{id}")
     @ApiOperation("领取秒杀券")
     public Result<String> claim(@PathVariable("id") Long couponId) {
-        log.info("用户领取秒杀券，秒杀券ID：{}", couponId);
+        log.debug("用户领取秒杀券，秒杀券ID：{}", couponId);
         // 流程3-步骤1：调用领取Service，箭头下一站是SeckillCouponUserClaimService.claim()。
         return Result.success(seckillCouponUserClaimService.claim(couponId));
     }

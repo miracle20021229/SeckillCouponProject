@@ -41,6 +41,10 @@ if stock <= 0 then
     return 1
 end
 
+if ARGV[3] == 'check' then
+    return 0
+end
+
 redis.call('HINCRBY', KEYS[1], 'stock', -1)
 -- users集合由首次SADD创建，并在同一脚本内设置清理时间
 redis.call('SADD', KEYS[2], ARGV[1])
